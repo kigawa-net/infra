@@ -30,11 +30,6 @@ spec:
             - --reverse-proxy=true
             - --skip-provider-button=true
           env:
-            - name: LATTE_OIDC_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: latte-debug-auth-secret
-                  key: client-secret
             - name: OAUTH2_PROXY_COOKIE_SECRET
               valueFrom:
                 secretKeyRef:
@@ -94,7 +89,6 @@ data:
       - id: latte-debug-proxy
         provider: oidc
         clientID: latte-debug-proxy
-        clientSecret: "${LATTE_OIDC_CLIENT_SECRET}"
         code_challenge_method: S256
         oidcConfig:
           issuerURL: https://user.kigawa.net/realms/kigawa-net
@@ -133,11 +127,9 @@ spec:
     secretName: bitwarden-sec
     secretKey: token
   map:
-    # 反映前に Bitwarden Secrets Manager で発行した ID に置き換える。
-    - bwSecretId: "00000000-0000-0000-0000-000000000001"
-      secretKeyName: client-secret
-    # cookie-secret はランダムな 32 バイトを URL-safe Base64 で格納する。
+    # platform/latte-debug-proxy で terraform apply 後、cookie_secret_bws_id の出力値に差し替える。
     - bwSecretId: "00000000-0000-0000-0000-000000000002"
       secretKeyName: cookie-secret
+    # 同じ terraform apply 後、proxy_secret_bws_id の出力値に差し替える。
     - bwSecretId: "00000000-0000-0000-0000-000000000003"
       secretKeyName: proxy-secret
