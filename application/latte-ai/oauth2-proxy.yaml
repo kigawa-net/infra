@@ -1,3 +1,6 @@
+---
+# main クラスタには BitwardenSecret の CRD がないため、Secret は kubectl で手動作成する。
+# latte-debug-auth-secret の作成手順は README.md を参照。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -81,7 +84,7 @@ metadata:
   namespace: latte
 data:
   emails.txt: |
-    # 反映前に kigawa-net レルムの許可ユーザーを 1 行に 1 アドレスずつ登録する。
+    account@kigawa.net
   alpha.yaml: |
     server:
       BindAddress: 0.0.0.0:4180
@@ -89,6 +92,9 @@ data:
       - id: latte-debug-proxy
         provider: oidc
         clientID: latte-debug-proxy
+        # Keycloak の client は PUBLIC + PKCE のため secret は検証されない。
+        # ただし oauth2-proxy は clientSecret が空だと起動しないため、ダミー値を置く。
+        clientSecret: not-a-secret-public-client
         code_challenge_method: S256
         oidcConfig:
           issuerURL: https://user.kigawa.net/realms/kigawa-net
@@ -114,22 +120,3 @@ data:
       - name: X-Latte-Proxy-Secret
         values:
           - fromEnv: LATTE_DEBUG_UI_PROXY_SECRET
----
-apiVersion: k8s.bitwarden.com/v1
-kind: BitwardenSecret
-metadata:
-  name: latte-debug-auth-secret
-  namespace: latte
-spec:
-  organizationId: "a2b57f3d-6e2b-4467-b499-b31e00bfd804"
-  secretName: latte-debug-auth-secret
-  authToken:
-    secretName: bitwarden-sec
-    secretKey: token
-  map:
-    # platform/latte-debug-proxy で terraform apply 後、cookie_secret_bws_id の出力値に差し替える。
-    - bwSecretId: "fa1bda94-641d-42c1-81c5-b50c00a23e48"
-      secretKeyName: cookie-secret
-    # 同じ terraform apply 後、proxy_secret_bws_id の出力値に差し替える。
-    - bwSecretId: "79384203-c51c-47fd-a188-b50c00a23e45"
-      secretKeyName: proxy-secret
