@@ -17,6 +17,11 @@
 2. `kubectl apply -f application/latte-ai/oauth2-proxy.yaml` を実行する。`kubectl -n latte rollout status deployment/latte-debug-auth` で起動を確認する。
 3. `kubectl apply -f application/latte-ai/ingress.yaml` を実行する。先に Ingress を反映すると、認証プロキシが応答できるようになるまで `/debug` が HTTP 503 を返す。
 
+## clientSecret について
+
+Keycloak の `latte-debug-proxy` は PUBLIC クライアントで、PKCE（S256）を使用するため、クライアントシークレットは検証されない。
+oauth2-proxy は `clientSecret` が空だと起動しないため、`alpha.yaml` にはダミー値を設定する。
+
 ## 許可ユーザー
 
 `oauth2-proxy.yaml` の ConfigMap `latte-debug-auth-config` の `data.emails.txt` に、Keycloak の `kigawa-net` レルムのユーザーの `email` を 1 行に 1 件ずつ記載する。

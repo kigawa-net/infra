@@ -92,6 +92,9 @@ data:
       - id: latte-debug-proxy
         provider: oidc
         clientID: latte-debug-proxy
+        # Keycloak の client は PUBLIC + PKCE のため secret は検証されない。
+        # ただし oauth2-proxy は clientSecret が空だと起動しないため、ダミー値を置く。
+        clientSecret: not-a-secret-public-client
         code_challenge_method: S256
         oidcConfig:
           issuerURL: https://user.kigawa.net/realms/kigawa-net
