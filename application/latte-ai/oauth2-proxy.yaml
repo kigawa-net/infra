@@ -1,6 +1,7 @@
 ---
 # main クラスタには BitwardenSecret の CRD がないため、Secret は kubectl で手動作成する。
 # latte-debug-auth-secret の作成手順は README.md を参照。
+# /debug(debug UI)と /(WS)はどちらも、この oauth2-proxy の Keycloak 認証が必要。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,7 +25,7 @@ spec:
             - --redirect-url=https://latte-dev.kigawa.net/debug/oauth2/callback
             - --proxy-prefix=/debug/oauth2
             - --cookie-name=latte-debug-auth
-            - --cookie-path=/debug
+            - --cookie-path=/
             - --cookie-secure=true
             - --cookie-httponly=true
             - --cookie-samesite=lax
@@ -110,6 +111,11 @@ data:
         - id: debug-prefix
           path: /debug/
           uri: http://latte-ai.latte.svc.cluster.local:8766
+        # WS サーバー。最も具体的な path が優先されるため、/debug 以外の / はここへ流れる。
+        - id: ws
+          path: /
+          uri: http://latte-ai.latte.svc.cluster.local:8765
+          proxyWebSockets: true
     injectRequestHeaders:
       - name: X-Forwarded-User
         values:

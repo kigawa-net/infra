@@ -71,6 +71,35 @@ spec:
           volumeMounts:
             - name: model-cache
               mountPath: /home/latte/.cache/huggingface
+        # debug UI の HTML を書き換えて、トークン入力を不要にするサイドカー。
+        - name: debug-html-rewrite
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          env:
+            - name: NGINX_ENVSUBST_FILTER
+              value: LATTE_
+            - name: LATTE_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: latte-ai-auth
+                  key: LATTE_AUTH_TOKEN
+          ports:
+            - name: debug-rewrite
+              containerPort: 8080
+          volumeMounts:
+            - name: html-rewrite-config
+              mountPath: /etc/nginx/templates
+              readOnly: true
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -79,3 +108,6 @@ spec:
       volumes:
         - name: model-cache
           emptyDir: {}
+        - name: html-rewrite-config
+          configMap:
+            name: latte-debug-html-rewrite

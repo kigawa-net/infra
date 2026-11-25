@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: latte-debug-html-rewrite
+  namespace: latte
+data:
+  # nginx 公式イメージが起動時に envsubst で ${LATTE_AUTH_TOKEN} だけを置換する。
+  default.conf.template: |
+    server {
+      listen 8080;
+
+      proxy_http_version 1.1;
+      proxy_set_header Connection "";
+      proxy_set_header Host $host;
+
+      location = /debug {
+        return 301 /debug/;
+      }
+
+      location /debug/ {
+        proxy_pass http://127.0.0.1:8766;
+        proxy_set_header Accept-Encoding "";
+        sub_filter_once on;
+        sub_filter 'let WS_AUTH_TOKEN = "";' 'let WS_AUTH_TOKEN = "${LATTE_AUTH_TOKEN}";';
+        sub_filter 'const AUTH_TOKEN_REQUIRED = true;' 'const AUTH_TOKEN_REQUIRED = false;';
+      }
+
+      location / {
+        return 404;
+      }
+    }

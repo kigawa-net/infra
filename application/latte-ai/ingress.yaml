@@ -30,6 +30,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: latte-ai
+                name: latte-debug-auth
                 port:
-                  number: 8765
+                  number: 80

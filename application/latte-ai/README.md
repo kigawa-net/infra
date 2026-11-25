@@ -1,8 +1,8 @@
-# latte-ai の `/debug` 認証
+# latte-ai の認証(`/debug` と WS)
 
 ## main クラスタへの反映順序
 
-`/debug` 認証のマニフェストは ArgoCD 管理外のため、main クラスタを対象に手動で `kubectl apply` する。以下のコマンドはリポジトリのルートで実行する。
+認証のマニフェストは ArgoCD 管理外のため、main クラスタを対象に手動で `kubectl apply` する。以下のコマンドはリポジトリのルートで実行する。
 
 1. `latte` 名前空間に Secret `latte-debug-auth-secret` を `kubectl` で手動作成する。main クラスタには `BitwardenSecret` の CRD がない。
 
@@ -28,4 +28,14 @@ oauth2-proxy は `clientSecret` が空だと起動しないため、`alpha.yaml`
 
 ## リクエストの経路
 
-Cloudflare → ionos HAProxy → prod クラスタの HAProxy Ingress（`kigawa-net-latte-dev` 名前空間）→ Service `latte-dev-svc` → EndpointSlice `192.168.1.242:80` → main クラスタの nginx Ingress（`latte` 名前空間）→ Service（`/debug` は `latte-debug-auth`、`/` は `latte-ai`）。
+Cloudflare → ionos HAProxy → prod クラスタの HAProxy Ingress（`kigawa-net-latte-dev` 名前空間）→ Service `latte-dev-svc` → EndpointSlice `192.168.1.242:80` → main クラスタの nginx Ingress（`latte` 名前空間）→ Service `latte-debug-auth`(oauth2-proxy)→ upstream。`/debug` は debug UI(`latte-ai:8766`)、それ以外の `/` は WS サーバー(`latte-ai:8765`、`proxyWebSockets: true`)へ流れる。
+
+## 認証
+
+`/debug` も WS(`/`)も、すべて oauth2-proxy の Keycloak 認証を通る。cookie は `--cookie-path=/` で両方に送られる。
+
+- 未ログインのリクエストは、WS の upgrade も含めて 302(Keycloak へ)になる。
+- 本体コンテナの `LATTE_AUTH_TOKEN`(Secret `latte-ai-auth`)は残す。未設定だと本体が `0.0.0.0` 待受を拒否して起動しないため。
+- debug UI のトークン入力は、サイドカー `debug-html-rewrite`(nginx)が HTML を書き換えて不要にしている。latte-ai のコードは変えない。Service `latte-ai` の 8766 はサイドカー(8080)に向き、サイドカーが本体 `127.0.0.1:8766` へ中継しながら、`let WS_AUTH_TOKEN = "";` にトークンを入れ、`AUTH_TOKEN_REQUIRED` を `false` にする。UI はフォームを出さず、起動時に自動接続する。
+- **トークンは配信される HTML に含まれる。** oauth2-proxy(Keycloak)の認証を通ったユーザーだけが取得できる。トークンは Secret から実行時に注入するので、Git には置かない。
+- **non-browser クライアント(Unreal など)は Keycloak のセッション cookie を持たないため、接続できない。** 必要になったら、Bearer トークン対応(`--skip-jwt-bearer-tokens`)などを別途検討する。
