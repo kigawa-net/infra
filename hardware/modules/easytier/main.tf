@@ -9,19 +9,43 @@ locals {
     ipv4 = "${var.overlay_address}"
     dhcp = false
     listeners = [${join(", ", [for l in var.listeners : "\"${l}\""])}]
+%{if var.secure_mode_enabled && var.credential_file != null}
+    credential_file = "${var.credential_file}"
+%{endif}
 
     [network_identity]
     network_name = "${var.network_name}"
     network_secret = "${var.network_secret}"
+%{if var.secure_mode_enabled}
+
+    [secure_mode]
+    enabled = true
+%{endif}
     %{for p in var.peers~}
 
     [[peer]]
     uri = "${p}"
     %{endfor~}
+    %{for n in var.proxy_network~}
+
+    # EasyTier 2.6.4 の正しいキーは [[proxy_network]] と cidr。以前の [[subnet_proxy]] / network は、無視され、
+    # サブネットプロキシが、一度も効いていなかった(easytier-cli route の proxy_cidrs が空。手元で確認済み)。
+    [[proxy_network]]
+    cidr = "${n}"
+    %{endfor~}
   TOML
 }
 
 resource "null_resource" "easytier" {
+  lifecycle {
+    precondition {
+      condition = !var.secure_mode_enabled || tonumber(split(".", var.easytier_version)[0]) > 2 || (
+        tonumber(split(".", var.easytier_version)[0]) == 2 && tonumber(split(".", var.easytier_version)[1]) >= 6
+      )
+      error_message = "Secure Mode には EasyTier 2.6.0 以降が必要。"
+    }
+  }
+
   triggers = {
     host             = var.host
     easytier_version = var.easytier_version

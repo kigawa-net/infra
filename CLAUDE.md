@@ -12,6 +12,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - PR は必ずレビューを経てからマージする。直接 `main` にコミットしない。
   - issueのクローズはPRマージ時に自動で行う（手動closeしない）。
 
+## ネットワークの変更の注意(必読: docs/ingress-routing.md)
+
+- 外部の経路は Cloudflare → ionos(haproxy、`mode tcp`、TLS 素通し)→ `10.0.0.240`(HAProxy Ingress)。**Host ベースの振り分けは、HAProxy Ingress が `Ingress` ごとに行う**。本番に Istio はない。ホストを足すときは `kigawa-net-k8s` に `Ingress`(`ingressClassName: haproxy`)を足すだけで、ionos の haproxy は触らない
+- ionos の haproxy の `https_backend`、EasyTier の `secure_mode_enabled` と `proxy_network`、内部 DNS(Knot・kresd)、ufw・iptables は、**変更すると、全サイトが止まる**。変更の前に、現状と戻し方を記録し、変更のあとに、外部の経路で確認する(`curl --resolve <ホスト>:443:<Cloudflare の IP>`。普通の `curl` は、内部の経路で、障害に気づけない)
+- 経路を変える変更は、1 台でカナリアして、悪化したら即ロールバックする
+
 ## Running Terraform
 
 Each node is an independent Terraform root module. Use the shared `hardware/run.sh` — it fetches R2 credentials from Bitwarden and passes all arguments to `terraform`:
@@ -87,6 +93,7 @@ The setup script uses `trap cleanup EXIT` to roll back (purge packages, `kubeadm
 ### Control-plane vs Worker join
 
 - **Worker** (`hardware/`, `k8s-worker5/`): `data "external" "join_info"` SSHes to control plane and runs `sudo kubeadm token create --print-join-command`. Join uses `--token` and `--discovery-token-ca-cert-hash`.
+- **k8s-worker5 の MAAS 用 shutdown 受け口**(kigawa-net/infra#416、既定は無効): `maas_shutdown_public_key` と `maas_shutdown_allowed_from` を指定すると、専用ユーザー `maas-shutdown`(公開鍵ログインのみ、forced command で `sudo -n shutdown -h now` だけ)を作る。join とは別の `null_resource.maas_shutdown`(`files/maas-shutdown-setup.sh`)。公開鍵を空に戻すと、ユーザーと sudoers を消す。Rack 側の仕様は `hardware/modules/maas-rack/README.md` の「SSH によるシャットダウン」。
 - **Control-plane** (`k8s2/`): `join_info` pipes the sudo password via SSH (`echo '$sudo_pass' | sudo -S bash -c '...'`) to run two commands: `kubeadm init phase upload-certs --upload-certs` (gets `certificate_key`) and `kubeadm token create --print-join-command`. Join additionally uses `--control-plane --certificate-key`.
 
 ### Heredoc quoting rules

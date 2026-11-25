@@ -656,6 +656,34 @@ module "bgp" {
         import_prefixes = []
         export_prefixes = ["10.0.0.0/24", "192.168.1.0/24"]
       },
+      {
+        local_ip        = trimsuffix(var.easytier_overlay_address, "/24")
+        local_as        = var.inuyama_asn
+        neighbor_ip     = var.ionos_overlay_address
+        neighbor_as     = var.ionos_bgp_as
+        import_prefixes = []
+        export_prefixes = ["10.0.0.0/24"]
+      },
+    ] : [],
+    # GRE トンネル内の eBGP(bao-02 / bao-03。設計: docs/frr-gre-overlay-design.md §7 の 3)。Overlay 上の peer と並走する。
+    # **必ず、リストの最後に足すこと**(添字で EXT-<添字> の名前が決まる)。bao 側が取り込んだ経路の送信元は、bao 側の SET-SRC で固定する。
+    var.easytier_enabled && var.gre_overlay_enabled ? [
+      {
+        local_ip        = "172.31.250.1"
+        local_as        = var.inuyama_asn
+        neighbor_ip     = "172.31.250.0"
+        neighbor_as     = 65041
+        import_prefixes = []
+        export_prefixes = ["10.0.0.0/24", "192.168.1.0/24"]
+      },
+      {
+        local_ip        = "172.31.250.7"
+        local_as        = var.inuyama_asn
+        neighbor_ip     = "172.31.250.6"
+        neighbor_as     = 65042
+        import_prefixes = []
+        export_prefixes = ["10.0.0.0/24", "192.168.1.0/24"]
+      },
     ] : [],
   )
 }
@@ -1065,6 +1093,23 @@ module "overlay_firewall" {
   overlay_cidr     = "${cidrhost(var.easytier_overlay_address, 0)}/${split("/", var.easytier_overlay_address)[1]}"
   overlay_allow    = concat(var.easytier_overlay_allow, var.gre_overlay_enabled ? ["gre"] : [])
   snat_source_cidr = var.easytier_snat_source_cidr
+  # GRE から入った(送信元が 10.250.0.x の)bao の通信を、EASYTIER-OVERLAY の DROP に当てない(#463)
+  exempt_ifaces = var.gre_overlay_enabled ? ["gre-bao+"] : []
+}
+
+# CI(GitHub のランナー)が、サブネットプロキシ(proxy_network)経由で 10.0.0.0/24 の TCP(SSH)へ届くようにする。
+# EasyTier の TCP プロキシは、k8s4 のカーネルのランダムなポートで受けるため、overlay-firewall の許可リスト(ポート)では通せない。
+# CI ランナーの Overlay のアドレスからの TCP だけを、INPUT の先頭で許可する。easytier の後に適用する。
+module "overlay_allow_source" {
+  source     = "../modules/overlay-allow-source"
+  count      = var.easytier_enabled && length(var.easytier_ci_allow_sources) > 0 ? 1 : 0
+  depends_on = [module.easytier]
+
+  host            = var.server_ip
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+  sources         = var.easytier_ci_allow_sources
 }
 
 module "easytier" {
@@ -1077,12 +1122,15 @@ module "easytier" {
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
 
-  easytier_version = var.easytier_version
-  easytier_sha256  = var.easytier_sha256
-  network_name     = var.easytier_network_name
-  network_secret   = data.external.easytier_network_secret[0].result.value
-  overlay_address  = var.easytier_overlay_address
-  peers            = var.easytier_peers
+  easytier_version    = var.easytier_version
+  easytier_sha256     = var.easytier_sha256
+  secure_mode_enabled = var.easytier_secure_mode_enabled
+  network_name        = var.easytier_network_name
+  network_secret      = data.external.easytier_network_secret[0].result.value
+  overlay_address     = var.easytier_overlay_address
+  peers               = var.easytier_peers
+  # CI(GitHub のランナー)が、オーバーレイ経由で 10.0.0.0/24 に届くようにする(サブネットプロキシ)
+  proxy_network = var.easytier_proxy_network
 }
 
 # Overlay 上の GRE トンネル(設計: docs/frr-gre-overlay-design.md §2〜§3)。gre_overlay_enabled = false のときは何も作らない。

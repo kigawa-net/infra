@@ -212,13 +212,15 @@ module "easytier" {
   ssh_private_key = data.external.ssh_key[0].result.value
   sudo_password   = data.external.sudo_password[0].result.value
 
-  easytier_version = var.easytier_version
-  easytier_sha256  = var.easytier_sha256
-  network_name     = var.easytier_network_name
-  network_secret   = data.external.easytier_network_secret[0].result.value
-  overlay_address  = var.easytier_overlay_address
-  peers            = var.easytier_peers
-  ufw_allow        = ["11010/tcp", "11010/udp"]
+  easytier_version    = var.easytier_version
+  easytier_sha256     = var.easytier_sha256
+  secure_mode_enabled = var.easytier_secure_mode_enabled
+  credential_file     = var.easytier_secure_mode_enabled ? "/etc/easytier/credentials.json" : null
+  network_name        = var.easytier_network_name
+  network_secret      = data.external.easytier_network_secret[0].result.value
+  overlay_address     = var.easytier_overlay_address
+  peers               = var.easytier_peers
+  ufw_allow           = ["11010/tcp", "11010/udp"]
 
   # Overlay からの受信は、許可リスト(既定は空)だけに絞る(設計書 §7、kigawa-net/infra#368)
   overlay_firewall = true
@@ -238,11 +240,12 @@ module "frr_overlay" {
   ssh_private_key = data.external.ssh_key[0].result.value
   sudo_password   = data.external.sudo_password[0].result.value
 
-  router_id       = var.openbao_address
-  local_as        = var.frr_local_as
-  remote_as       = var.frr_remote_as
-  neighbors       = var.frr_neighbors
-  import_prefixes = var.frr_import_prefixes
+  router_id        = var.openbao_address
+  local_as         = var.frr_local_as
+  remote_as        = var.frr_remote_as
+  neighbors        = var.frr_neighbors
+  tunnel_neighbors = var.gre_overlay_enabled ? var.frr_tunnel_neighbors : []
+  import_prefixes  = var.frr_import_prefixes
 }
 
 # Overlay 上の GRE トンネル(設計: docs/frr-gre-overlay-design.md §2〜§3)。gre_overlay_enabled = false のときは何も作らない。

@@ -51,6 +51,7 @@ output "rendered" {
     fqdn       = local.self_fqdn
     node_id    = "bao-02"
     wg_address = "192.0.2.1"
+    host       = "192.0.2.9"
     # modules/openbao-node/main.tf の retry_peers と同じ絞り込み(fqdn で自分を除く)
     peers = [for p in local.all_peers : p if p.fqdn != local.self_fqdn]
   })
@@ -68,7 +69,7 @@ else
   : > "$conf"
 fi
 
-check "ui は無効" 1 "$(grep -c '^ui *= *false$' "$conf")"
+check "ui は有効" 1 "$(grep -c '^ui *= *true$' "$conf")"
 check "監査デバイス(file)が宣言されている" 1 "$(grep -c '^audit "file" "file"' "$conf")"
 check "監査デバイス(syslog)が宣言されている" 1 "$(grep -c '^audit "syslog" "syslog"' "$conf")"
 check "監査ログのパス" 1 "$(grep -c 'file_path *= *"/var/log/openbao/audit.log"' "$conf")"

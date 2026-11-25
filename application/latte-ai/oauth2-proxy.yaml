@@ -1,0 +1,122 @@
+---
+# main クラスタには BitwardenSecret の CRD がないため、Secret は kubectl で手動作成する。
+# latte-debug-auth-secret の作成手順は README.md を参照。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: latte-debug-auth
+  namespace: latte
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: latte-debug-auth
+  template:
+    metadata:
+      labels:
+        app: latte-debug-auth
+    spec:
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+          args:
+            - --alpha-config=/etc/oauth2-proxy/alpha.yaml
+            - --redirect-url=https://latte-dev.kigawa.net/debug/oauth2/callback
+            - --proxy-prefix=/debug/oauth2
+            - --cookie-name=latte-debug-auth
+            - --cookie-path=/debug
+            - --cookie-secure=true
+            - --cookie-httponly=true
+            - --cookie-samesite=lax
+            - --cookie-expire=8h
+            - --authenticated-emails-file=/etc/oauth2-proxy/emails.txt
+            - --reverse-proxy=true
+            - --skip-provider-button=true
+          env:
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: latte-debug-auth-secret
+                  key: cookie-secret
+            - name: LATTE_DEBUG_UI_PROXY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: latte-debug-auth-secret
+                  key: proxy-secret
+          ports:
+            - containerPort: 4180
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 4180
+          volumeMounts:
+            - name: config
+              mountPath: /etc/oauth2-proxy
+              readOnly: true
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: config
+          configMap:
+            name: latte-debug-auth-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: latte-debug-auth
+  namespace: latte
+spec:
+  selector:
+    app: latte-debug-auth
+  ports:
+    - name: http
+      port: 80
+      targetPort: 4180
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: latte-debug-auth-config
+  namespace: latte
+data:
+  emails.txt: |
+    account@kigawa.net
+  alpha.yaml: |
+    server:
+      BindAddress: 0.0.0.0:4180
+    providers:
+      - id: latte-debug-proxy
+        provider: oidc
+        clientID: latte-debug-proxy
+        # Keycloak の client は PUBLIC + PKCE のため secret は検証されない。
+        # ただし oauth2-proxy は clientSecret が空だと起動しないため、ダミー値を置く。
+        clientSecret: not-a-secret-public-client
+        code_challenge_method: S256
+        oidcConfig:
+          issuerURL: https://user.kigawa.net/realms/kigawa-net
+          audienceClaims:
+            - aud
+          emailClaim: email
+          userIDClaim: email
+    upstreamConfig:
+      upstreams:
+        - id: debug
+          path: /debug
+          uri: http://latte-ai.latte.svc.cluster.local:8766
+        - id: debug-prefix
+          path: /debug/
+          uri: http://latte-ai.latte.svc.cluster.local:8766
+    injectRequestHeaders:
+      - name: X-Forwarded-User
+        values:
+          - claim: user
+      - name: X-Forwarded-Email
+        values:
+          - claim: email
+      - name: X-Latte-Proxy-Secret
+        values:
+          - fromEnv: LATTE_DEBUG_UI_PROXY_SECRET

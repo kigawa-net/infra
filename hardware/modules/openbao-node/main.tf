@@ -27,6 +27,7 @@ locals {
     node_id    = var.node_id
     wg_address = var.wg_address
     peers      = local.retry_peers
+    host       = var.host
   })
 
   # /etc/hosts の管理ブロック(自分と全ピアの fqdn を、WireGuard の IP に向ける)
@@ -53,6 +54,12 @@ locals {
     Restart=on-failure
     RestartSec=5
     TimeoutStopSec=60
+
+    # bao CLI 用: 同じノード上の bao CLI が https://127.0.0.1:8200 に接続するための環境変数
+    # BAO_ADDR は OpenBao クライアントが接続先として使う。localhost への TLS 接続は
+    # BAO_TLS_SERVER_NAME で証明書の検証名とSNIにFQDNを指定する(CA検証は維持)
+    Environment="BAO_ADDR=https://127.0.0.1:8200"
+    Environment="BAO_TLS_SERVER_NAME=${var.fqdn}"
 
     # 権限の縮小(ホストを侵害されたときの被害を抑える)
     NoNewPrivileges=yes
