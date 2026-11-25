@@ -17,6 +17,14 @@
 2. `kubectl apply -f application/latte-ai/oauth2-proxy.yaml` を実行する。`kubectl -n latte rollout status deployment/latte-debug-auth` で起動を確認する。
 3. `kubectl apply -f application/latte-ai/ingress.yaml` を実行する。先に Ingress を反映すると、認証プロキシが応答できるようになるまで `/debug` が HTTP 503 を返す。
 
+## LLM と TTS
+
+`deployment.yaml` の ConfigMap は、LLM に Gemini の OpenAI 互換エンドポイント（`LATTE_LLM=openai-compat`、`LATTE_OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`、`LATTE_OPENAI_MODEL=gemini-3.8-flash`）、TTS に Fish Audio（`LATTE_TTS=fish-audio`）を指定する。Gemini の OpenAI 互換 API は `max_tokens` を受け付けることを確認済み。
+
+適用前に `latte` 名前空間の Secret `latte-llm-keys` に、BWS の `GEMINI_API_KEY` を `LATTE_OPENAI_API_KEY`、BWS の `FISH_API_KEY` を `FISH_API_KEY` として登録する。`latte-ai.yaml` が本体コンテナの環境変数に両方を注入する。
+
+イメージには Fish Audio 対応（`src/latte_ai/adapters/fish_audio.py`）と `--debug-ui-same-origin` が必要。`latte-ai.yaml` に指定するイメージは、その両方を含むビルドを使う。STT（`LATTE_STT`）は、イメージに faster-whisper の依存（NVIDIA ライブラリ 1.8GB）を入れると 6GB になり push が現実的でないため、いまは無効にしている。音声入力が必要になったら STT 付きのイメージを別途ビルドする。
+
 ## clientSecret について
 
 Keycloak の `latte-debug-proxy` は PUBLIC クライアントで、PKCE（S256）を使用するため、クライアントシークレットは検証されない。
