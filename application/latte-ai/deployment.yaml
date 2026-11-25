@@ -9,13 +9,11 @@ metadata:
   name: latte-ai
   namespace: latte
 data:
-  LATTE_STT: faster-whisper
-  LATTE_STT_DEVICE: cpu
-  LATTE_STT_MODEL: small
-  LATTE_STT_COMPUTE_TYPE: int8
-  LATTE_LLM: llama-cpp
-  LATTE_LLM_URL: http://llama-cpp.latte.svc.cluster.local:8080
-  LATTE_TTS: irodori
-  LATTE_TTS_URL: http://irodori-tts.latte.svc.cluster.local:8095
+  # LLM は Gemini の OpenAI 互換エンドポイントを使う。
+  LATTE_LLM: openai-compat
+  LATTE_OPENAI_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
+  LATTE_OPENAI_MODEL: gemini-3.8-flash
+  # 音声合成は Fish Audio の HTTP API を使う（イメージに同梱の fish-audio アダプタ）。
+  LATTE_TTS: fish-audio
   LATTE_THINKING: "true"
   HF_HOME: /home/latte/.cache/huggingface
