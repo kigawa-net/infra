@@ -146,6 +146,15 @@ resource "cloudflare_record" "kizuna" {
   proxied = false
 }
 
+resource "cloudflare_record" "codingcraft_test" {
+  zone_id = var.zone_id
+  name    = "codingcraft-test"
+  type    = "CNAME"
+  content = "base.kigawa.net"
+  ttl     = 1
+  proxied = false
+}
+
 resource "cloudflare_record" "mc" {
   zone_id = var.zone_id
   name    = "mc"
