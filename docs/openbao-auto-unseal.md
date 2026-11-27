@@ -18,7 +18,9 @@
 
 ## 動き
 
-`openbao-auto-unseal.service` は `After=/Requires=/PartOf=openbao.service` の oneshot。
+`openbao-auto-unseal.service` は `After=/Requires=/PartOf=openbao.service`、`WantedBy=openbao.service` の oneshot。
+
+> 注意: `PartOf` だけでは、停止中の unit は openbao の再起動時に起動しない(2026-11-28 の受け入れ試験で実際に Sealed のままになった)。`WantedBy=openbao.service` で引き込む。設定を変えたときは `systemctl reenable` で古い symlink を消す。
 
 - OpenBao の起動時・`systemctl restart openbao` 時に走る
 - API が上がるまで最大 120 秒待ち、`seal-status` が sealed のときだけ、`/etc/openbao/auto-unseal/keys.d/*.txt` を順に使って unseal する

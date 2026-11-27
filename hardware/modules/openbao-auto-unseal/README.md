@@ -8,7 +8,7 @@ OpenBao が Sealed で起動したとき、ノード上の unseal 鍵で自動�
 
 - `/usr/local/lib/openbao/openbao-auto-unseal.sh`(0755)を置く
 - `/etc/openbao/auto-unseal/keys.d/`(0700 root)の `*.txt` を順に使い、ローカルの API(`127.0.0.1:8200`、証明書は FQDN で検証)に unseal する
-- `openbao-auto-unseal.service`(oneshot)を enable する。`After=/Requires=/PartOf=openbao.service` なので、**起動時と openbao の再起動時に走る**
+- `openbao-auto-unseal.service`(oneshot)を enable する。`After=/Requires=/PartOf=openbao.service` に加えて `WantedBy=openbao.service` なので、**起動時と openbao の再起動時に引き込まれて走る**(`PartOf` だけでは、停止中の unit は再起動時に起動しない。2026-11-28 の受け入れ試験で確認した)
 - OpenBao には触れない(この module の apply で OpenBao は再起動しない)
 
 ## 鍵の扱い

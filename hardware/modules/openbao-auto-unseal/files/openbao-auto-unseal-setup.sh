@@ -18,7 +18,8 @@ install -d -m 0700 "$root/etc/openbao/auto-unseal/keys.d"
 install -d -m 0755 "$root/etc/systemd/system"
 install -m 0644 "$staged_unit" "$root/etc/systemd/system/openbao-auto-unseal.service"
 systemctl daemon-reload
-systemctl enable openbao-auto-unseal.service >/dev/null
+# WantedBy を変えたときに古い symlink を残さない(reenable は disable + enable)。
+systemctl reenable openbao-auto-unseal.service >/dev/null
 
 if [ -e "$root/etc/openbao/auto-unseal.disabled" ]; then
   echo '無効化ファイル(/etc/openbao/auto-unseal.disabled)があるため、自動 unseal は動きません'
