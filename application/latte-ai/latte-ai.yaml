@@ -1,0 +1,124 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: latte-ai
+  namespace: latte
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: latte-ai
+  template:
+    metadata:
+      labels:
+        app: latte-ai
+    spec:
+      # Harbor の新規タグを取得するために必要（ノードの既定認証では no basic auth になる）。
+      imagePullSecrets:
+        - name: latte-ai-registry
+      containers:
+        - name: latte-ai
+          # Gemini(LLM) + Fish Audio(TTS) 対応。STT は依存が重いので入れていない。
+          # yamllint disable-line rule:line-length
+          image: harbor.kigawa.net/latte-ai/latte-ai:auth-tts-slim-20261125@sha256:ffa35e15bcd5baafa657becc85b775a7832f3abc50e484ce6b547998484da18e
+          imagePullPolicy: IfNotPresent
+          command: ["uv", "run", "python", "-m", "latte_ai", "serve"]
+          args:
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8765"
+            - --debug-ui
+            - --debug-ui-same-origin
+            - --debug-ui-port
+            - "8766"
+          envFrom:
+            - configMapRef:
+                name: latte-ai
+          env:
+            - name: LATTE_OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: latte-llm-keys
+                  key: LATTE_OPENAI_API_KEY
+            - name: FISH_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: latte-llm-keys
+                  key: FISH_API_KEY
+            - name: LATTE_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: latte-ai-auth
+                  key: LATTE_AUTH_TOKEN
+            - name: LATTE_DEBUG_UI_PROXY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: latte-debug-auth-secret
+                  key: proxy-secret
+          ports:
+            - name: websocket
+              containerPort: 8765
+            - name: debug-http
+              containerPort: 8766
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          startupProbe:
+            tcpSocket:
+              port: websocket
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: websocket
+            periodSeconds: 10
+          volumeMounts:
+            - name: model-cache
+              mountPath: /home/latte/.cache/huggingface
+        # debug UI の HTML を書き換えて、トークン入力を不要にするサイドカー。
+        - name: debug-html-rewrite
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          env:
+            - name: NGINX_ENVSUBST_FILTER
+              value: LATTE_
+            - name: LATTE_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: latte-ai-auth
+                  key: LATTE_AUTH_TOKEN
+          ports:
+            - name: debug-rewrite
+              containerPort: 8080
+          volumeMounts:
+            - name: html-rewrite-config
+              mountPath: /etc/nginx/templates
+              readOnly: true
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+        - name: model-cache
+          emptyDir: {}
+        - name: html-rewrite-config
+          configMap:
+            name: latte-debug-html-rewrite

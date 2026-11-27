@@ -93,13 +93,15 @@ variable "wireguard_server_allowed_ips" {
 }
 
 variable "peers" {
-  description = "他の bao ノード(retry_join 先と /etc/hosts)。fqdn は証明書の名前(例: bao-03.kigawa.net)、address は Raft のネットワーク(EasyTier のオーバーレイ)の IPv4"
+  description = "他の bao ノード(retry_join 先と /etc/hosts)。fqdn は証明書の名前(例: bao-03.kigawa.net)、address は Raft のネットワークの IPv4(bao-02/03 は EasyTier のオーバーレイ、bao-01 は MetalLB の VIP)"
   type = list(object({
     fqdn    = string
     address = string
   }))
   default = [
     { fqdn = "bao-02.kigawa.net", address = "10.250.0.1" },
+    # bao-01(K8s の StatefulSet。MetalLB の VIP 経由。10.0.0.0/24 は BGP/GRE か、暫定の wg0 経路で届く)
+    { fqdn = "bao01.kigawa.net", address = "10.0.0.245" },
   ]
 
   validation {
@@ -136,6 +138,14 @@ variable "easytier_enabled" {
   description = "true のときだけ EasyTier を入れる。easytier_network_secret_bitwarden_id が必要"
   type        = bool
   default     = true
+}
+
+variable "easytier_secure_mode_enabled" {
+  description = "EasyTier Secure Mode を有効にする。**混在できない**(secure と非 secure は、どちらの向きでも接続できず、オーバーレイが分断される。#503 の障害)。有効にする前に、docs/easytier-secure-mode-rollout.md を読むこと"
+  # 手元の実験で確認済み(hardware/modules/easytier/experiment-secure-mode.sh): 1 台ずつ切り替えると、混在で分断される。
+  # 全ノードを同時に切り替えるか、ハブ(network_secret)とエッジ(credential)の設計にする。credential は、ノード間の接続には不要。
+  type    = bool
+  default = false
 }
 
 variable "easytier_network_secret_bitwarden_id" {
@@ -236,9 +246,9 @@ variable "frr_remote_as" {
 }
 
 variable "frr_neighbors" {
-  description = "eBGP の neighbor(Inuyama の control-plane の overlay の IP。k8s4 = 10.250.0.11、k8s1 = 10.250.0.12、k8s2 = 10.250.0.13)"
+  description = "**既定は空(2026-11-05。BGP は GRE トンネル内の frr_tunnel_neighbors だけで張る。設計書 §7-3、#461)。** 旧: eBGP の neighbor(Inuyama の control-plane の overlay の IP。k8s4 = 10.250.0.11、k8s1 = 10.250.0.12、k8s2 = 10.250.0.13)。overlay 上の経路は、EasyTier が宛先 10.0.0.x を運ばないので、ECMP に混ぜない。gre_overlay_enabled = false に戻すときは、これも元の 3 つに戻すこと"
   type        = list(string)
-  default     = ["10.250.0.11", "10.250.0.12", "10.250.0.13"]
+  default     = []
 }
 
 variable "frr_tunnel_neighbors" {
@@ -265,4 +275,10 @@ variable "gre_overlay_enabled" {
   description = "true のとき、EasyTier の Overlay 上に、Overlay のアドレスを両端にした GRE トンネルを張る(modules/gre-overlay-tunnel)。既定は true(2026-11-04 に有効化。bao-03 のトンネルは gre-k8s4・gre-k8s1・gre-k8s2)。false にしても、次の apply でトンネルは消えないので、手動で止める(modules/gre-overlay-tunnel/README.md)。BGP の neighbor は、まだトンネルに切り替えない(設計書 §7 の 3)。GRE と、トンネル上の 179/tcp の許可は、modules/gre-overlay-tunnel の manage_firewall(iptables の INPUT の先頭)が入れる。"
   type        = bool
   default     = true
+}
+
+variable "sealed_alert_webhook_bitwarden_id" {
+  description = "OpenBao が Sealed になったときの通知先(Discord Webhook の URL)の bws の ID(issue #444)。空のときは通知を入れない。Discord でチャンネルの Webhook を作り、その URL を Bitwarden のシークレットに保存してから、ID を設定する"
+  type        = string
+  default     = "adf0c150-5733-4402-893b-b50d003779e2"
 }

@@ -195,6 +195,16 @@ locals {
       local_pref  = 0
       fast_timers = false
     }] : [],
+    # EasyTier overlay 経由の k8s4 neighbor (observation フェーズ)。設計: docs/easytier-bgp-migration-design.md
+    [{
+      wg_address  = var.easytier_overlay_k8s4_address
+      interface   = var.easytier_interface_name
+      asn         = var.inuyama_asn
+      in_list     = "INUYAMA-IN"
+      out_list    = "IONOS-OUT"
+      local_pref  = 1
+      fast_timers = false
+    }],
   )
 
   wireguard_config = templatefile("${path.module}/templates/wg0.conf.tpl", {
@@ -233,8 +243,10 @@ locals {
   })
 
   haproxy_config = templatefile("${path.module}/templates/haproxy.cfg.tpl", {
-    inuyama_ingress_vip   = var.inuyama_ingress_vip
-    minecraft_backend_vip = var.minecraft_backend_vip
+    inuyama_ingress_vip        = var.inuyama_ingress_vip
+    minecraft_backend_vip      = var.minecraft_backend_vip
+    inuyama_ingress_port       = var.inuyama_ingress_port
+    inuyama_ingress_https_port = var.inuyama_ingress_https_port
   })
 
   # このスクリプト自体の内容をtriggersでハッシュ追跡できるよう、
@@ -635,13 +647,14 @@ module "easytier" {
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
 
-  easytier_version = var.easytier_version
-  easytier_sha256  = var.easytier_sha256
-  network_name     = var.easytier_network_name
-  network_secret   = data.external.easytier_network_secret[0].result.value
-  overlay_address  = var.easytier_overlay_address
-  peers            = var.easytier_peers
-  ufw_allow        = ["11010/tcp", "11010/udp"]
+  easytier_version    = var.easytier_version
+  easytier_sha256     = var.easytier_sha256
+  secure_mode_enabled = var.easytier_secure_mode_enabled
+  network_name        = var.easytier_network_name
+  network_secret      = data.external.easytier_network_secret[0].result.value
+  overlay_address     = var.easytier_overlay_address
+  peers               = var.easytier_peers
+  ufw_allow           = ["11010/tcp", "11010/udp"]
 
   # Overlay からの受信は、許可リスト(既定は空)だけに絞る(設計書 §7、kigawa-net/infra#368)
   overlay_firewall = true

@@ -366,6 +366,14 @@ variable "easytier_enabled" {
   default     = true
 }
 
+variable "easytier_secure_mode_enabled" {
+  description = "EasyTier Secure Mode を有効にする。**混在できない**(secure と非 secure は、どちらの向きでも接続できず、オーバーレイが分断される。#503 の障害)。有効にする前に、docs/easytier-secure-mode-rollout.md を読むこと"
+  # 手元の実験で確認済み(hardware/modules/easytier/experiment-secure-mode.sh): 1 台ずつ切り替えると、混在で分断される。
+  # 全ノードを同時に切り替えるか、ハブ(network_secret)とエッジ(credential)の設計にする。credential は、ノード間の接続には不要。
+  type    = bool
+  default = false
+}
+
 variable "easytier_network_secret_bitwarden_id" {
   description = "EasyTier のネットワーク Secret の bws の ID(easytier-network-secret)。ionos・bao-02・bao-03 と同じ値"
   type        = string
@@ -395,10 +403,35 @@ variable "easytier_overlay_address" {
   default     = "10.250.0.11/24"
 }
 
+variable "ionos_overlay_address" {
+  description = "EasyTier Overlay 上の ionos アドレス(BGP neighbor 用)。設計: docs/easytier-bgp-migration-design.md"
+  type        = string
+  default     = "10.250.0.2"
+}
+
 variable "easytier_peers" {
   description = "初期接続先の公開 Peer(ServerCheap = bao-02 と IONOS)。特定の 1 台だけに依存しない"
   type        = list(string)
   default     = ["tcp://207.231.111.196:11010", "tcp://74.208.55.86:11010"]
+}
+
+variable "easytier_proxy_network" {
+  description = <<-EOT
+    k8s4 が EasyTier のサブネットプロキシで、Overlay 上に経路を提供するネットワーク。既定は空。
+    注意(2026-11-13 の障害): 空でないと、EasyTier の全ピア(ionos・bao・CI のランナー)が、
+    `<CIDR> dev tun0 proto static metric 65535` の経路を、カーネルに入れる。FRR はこれを「kernel、distance 0、best」として採用し、
+    BGP(GRE 経由、distance 20)の経路を負かす。ionos から 10.0.0.240 への通信が、EasyTier のプロキシ(TCP は k8s4 の
+    overlay-firewall で落ちる)に回り、Cloudflare 経由の *.kigawa.net が全部 525 になった(10.0.0.0/24 を入れたとき)。
+    CI を EasyTier 経由にするなら、ionos・bao が使わない /32(CI が SSH する 10.0.0.103・10.0.0.120・10.0.0.140 だけ)に絞ること。
+  EOT
+  type        = list(string)
+  default     = []
+}
+
+variable "easytier_ci_allow_sources" {
+  description = "CI(GitHub のランナー)の EasyTier の Overlay のアドレス。ここからの TCP を、k8s4 の INPUT の先頭で許可する(サブネットプロキシ経由の SSH 用)。サブネットプロキシ(easytier_proxy_network)を使うときだけ指定する。既定は空(許可なし)"
+  type        = list(string)
+  default     = []
 }
 
 variable "easytier_overlay_allow" {

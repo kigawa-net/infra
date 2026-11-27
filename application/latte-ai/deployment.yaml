@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: latte
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: latte-ai
+  namespace: latte
+data:
+  # LLM は Gemini の OpenAI 互換エンドポイントを使う。
+  LATTE_LLM: openai-compat
+  LATTE_OPENAI_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
+  LATTE_OPENAI_MODEL: gemini-3.8-flash
+  # 音声合成は Fish Audio の HTTP API を使う（イメージに同梱の fish-audio アダプタ）。
+  LATTE_TTS: fish-audio
+  LATTE_THINKING: "true"
+  HF_HOME: /home/latte/.cache/huggingface

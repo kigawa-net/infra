@@ -141,6 +141,18 @@ variable "inuyama_ingress_vip" {
   default     = "10.0.0.240"
 }
 
+variable "inuyama_ingress_port" {
+  description = "http_backend(80 番)の転送先ポート。ingress(HAProxy Ingress、10.0.0.240)の HTTP ポート。https_backend は、TLS 素通しなので、必ず 443(inuyama_ingress_https_port)。本番に Istio はない(docs/ingress-routing.md)。"
+  type        = string
+  default     = "80"
+}
+
+variable "inuyama_ingress_https_port" {
+  description = "HTTPS(TCP 443、TLS 素通し)の転送先ポート。TLS を受けるポート(443)でなければ、Cloudflare の TLS が失敗して 525 になる。"
+  type        = string
+  default     = "443"
+}
+
 variable "minecraft_backend_vip" {
   description = "Inuyama Minecraft backend VIP for ionos TCP/25565 forwarding. Empty disables that HAProxy frontend."
   type        = string
@@ -491,6 +503,14 @@ variable "easytier_enabled" {
   default     = true
 }
 
+variable "easytier_secure_mode_enabled" {
+  description = "EasyTier Secure Mode を有効にする。**混在できない**(secure と非 secure は、どちらの向きでも接続できず、オーバーレイが分断される。#503 の障害)。有効にする前に、docs/easytier-secure-mode-rollout.md を読むこと"
+  # 手元の実験で確認済み(hardware/modules/easytier/experiment-secure-mode.sh): 1 台ずつ切り替えると、混在で分断される。
+  # 全ノードを同時に切り替えるか、ハブ(network_secret)とエッジ(credential)の設計にする。credential は、ノード間の接続には不要。
+  type    = bool
+  default = false
+}
+
 variable "easytier_network_secret_bitwarden_id" {
   description = "EasyTier のネットワーク Secret の bws の ID(easytier-network-secret、2026-10-28 登録)。ionos と bao-02 で同じ値を使う"
   type        = string
@@ -520,6 +540,18 @@ variable "easytier_overlay_address" {
   default     = "10.250.0.2/24"
 }
 
+variable "easytier_overlay_k8s4_address" {
+  description = "EasyTier Overlay 上の k8s4(Inuyama) アドレス(BGP neighbor 用)。設計: docs/easytier-bgp-migration-design.md"
+  type        = string
+  default     = "10.250.0.11"
+}
+
+variable "easytier_interface_name" {
+  description = "EasyTier の TUN インターフェース名(update-source 用)。通常は tun0"
+  type        = string
+  default     = "tun0"
+}
+
 variable "easytier_peers" {
   description = "もう一方の公開ノードへの接続先(初期接続先)"
   type        = list(string)
@@ -527,9 +559,9 @@ variable "easytier_peers" {
 }
 
 variable "easytier_overlay_allow" {
-  description = "EasyTier の Overlay(10.250.0.0/24)からの受信を許可するポート(例: [\"22/tcp\"])。既定は空で、Overlay からは何も受けない(ICMP を除く)。足したルールは、外しても自動では消えない(ufw delete が要る)"
+  description = "EasyTier の Overlay(10.250.0.0/24)からの受信を許可するポート(例: [\"22/tcp\"])。既定は \"179/tcp\"(BGP 用)。Overlay からは何も受けない(ICMP を除く)。足したルールは、外しても自動では消えない(ufw delete が要る)"
   type        = list(string)
-  default     = []
+  default     = ["179/tcp"]
 }
 
 # OpenBao の Raft スナップショットの退避(modules/openbao-backup、設計書 §7)。
@@ -577,9 +609,9 @@ variable "openbao_backup_age_recipient" {
 }
 
 variable "openbao_backup_bao_endpoints" {
-  description = "スナップショットを取る OpenBao のエンドポイント(順に試す)。overlay 経由の FQDN"
+  description = "スナップショットを取る OpenBao のエンドポイント(順に試す)。overlay 経由の FQDN。リーダーでないノードは 307 を返すので、リーダーになり得る全ノード(bao-01 を含む)を並べる(#465)"
   type        = list(string)
-  default     = ["https://bao-02.kigawa.net:8200", "https://bao-03.kigawa.net:8200"]
+  default     = ["https://bao-02.kigawa.net:8200", "https://bao-03.kigawa.net:8200", "https://bao01.kigawa.net:8200"]
 }
 
 variable "openbao_backup_approle_role_id_bitwarden_id" {
@@ -615,5 +647,7 @@ variable "openbao_backup_hosts_entries" {
   default = [
     { fqdn = "bao-02.kigawa.net", address = "10.250.0.1" },
     { fqdn = "bao-03.kigawa.net", address = "10.250.0.31" },
+    # bao-01(K8s の LoadBalancer VIP)。DNS は Cloudflare を指すので、hosts で固定する。wg-gw4(k8s4)経由で届く(#465)
+    { fqdn = "bao01.kigawa.net", address = "10.0.0.245" },
   ]
 }

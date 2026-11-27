@@ -104,7 +104,7 @@ resource "null_resource" "worker_node" {
       trap cleanup EXIT
 
       swapoff -a
-      sed -i '/ swap / s/^\(.*\)$/#\1/' /etc/fstab
+      sed -i '/^[^#].*[[:space:]]swap[[:space:]]/ s/^/#/' /etc/fstab
 
       apt-get update -y
       apt-get install -y kmod
@@ -214,7 +214,9 @@ module "cluster_route" {
   # Karmada(Soichiro の VM)への経路。Inuyama の BGP(k8s4)が学習する 10.255.10.12/32 を含む範囲を、
   # クラスタLANと同じ next-hop(k8s1/k8s2/k8s4)に向ける。
   # 172.31.254.2/32: IONOS の Karmada etcd #3(WireGuard のアドレス)。Inuyama の etcd #1 が、メンバー間の通信に使う。
-  extra_destination_cidrs = ["10.255.10.0/24", "172.31.254.2/32", "10.250.0.0/24"]
+  # 172.31.254.2/32 だけだったのを /24 に広げる。WG 側の各ピア(ionos / runner / bao 等)から worker へ来た
+  # 通信の戻り経路で、これが無いと戻りがデフォルトGW(192.168.1.1)へ出て非対称になり破棄される(2026-11-05 調査)。
+  extra_destination_cidrs = ["10.255.10.0/24", "172.31.254.0/24", "10.250.0.0/24"]
 }
 
 # 内部ドメイン(kigawa.net など)を、kresd に向ける。ノードは、自宅ルーターで k8s.kigawa.net を引いており、
@@ -289,4 +291,17 @@ resource "null_resource" "maas_shutdown" {
       "sudo -S env SECRET_STAGE_DIR=${local.maas_shutdown_secret_dir} bash /tmp/maas-secret-stage.sh run -- env MAAS_SHUTDOWN_PUBLIC_KEY='${var.maas_shutdown_public_key}' MAAS_SHUTDOWN_ALLOWED_FROM='${join(",", var.maas_shutdown_allowed_from)}' bash /tmp/maas-shutdown-setup.sh < ${local.maas_shutdown_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/maas-shutdown-setup.sh /tmp/maas-secret-stage.sh; exit $rc",
     ]
   }
+}
+
+# NVIDIA GPU(RTX 3060)のドライバと Container Toolkit(#302)。
+# 既定は無効。drain → enabled=true で apply → 再起動 → uncordon の手順は modules/nvidia-gpu-node/README.md。
+module "nvidia_gpu_node" {
+  source = "../modules/nvidia-gpu-node"
+
+  enabled         = var.nvidia_gpu_enabled
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+  driver_package  = var.nvidia_driver_package
 }
