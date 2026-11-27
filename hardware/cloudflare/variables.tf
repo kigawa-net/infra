@@ -27,9 +27,9 @@ variable "access_admin_domains" {
 }
 
 variable "access_manage_staging" {
-  description = "staging も Terraform で管理するか。既存の Access があるため既定は false (true にする前に import が必要)"
+  description = "staging も Terraform で管理するか。既存の Access があるため既定は true (import 済み)"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "access_allowed_emails" {

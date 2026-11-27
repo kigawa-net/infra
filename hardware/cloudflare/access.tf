@@ -22,7 +22,7 @@ resource "cloudflare_access_application" "tsuchitsunagu_admin" {
   for_each = local.access_enabled ? local.access_hosts : {}
 
   account_id                = var.account_id
-  name                      = "tsuchitsunagu-admin-${each.key}"
+  name                      = each.key == "staging" ? "tsuchitsunagu-admin-staging - Cloudflare Workers" : "tsuchitsunagu-admin-${each.key}"
   domain                    = each.value
   type                      = "self_hosted"
   session_duration          = var.access_session_duration
@@ -34,10 +34,11 @@ resource "cloudflare_access_application" "tsuchitsunagu_admin" {
 resource "cloudflare_access_policy" "tsuchitsunagu_admin" {
   for_each = local.access_enabled ? local.access_hosts : {}
 
-  account_id     = var.account_id
-  application_id = cloudflare_access_application.tsuchitsunagu_admin[each.key].id
-  name           = "tsuchitsunagu-admin-${each.key}-allow"
-  precedence     = 1
+  account_id = var.account_id
+  # staging の既存ポリシーは reusable (アプリに紐付かない) ため application_id / precedence は null
+  application_id = each.key == "staging" ? null : cloudflare_access_application.tsuchitsunagu_admin[each.key].id
+  name           = each.key == "staging" ? "tsuchitsunagu-admin-staging - Production" : "tsuchitsunagu-admin-${each.key}-allow"
+  precedence     = each.key == "staging" ? null : 1
   decision       = "allow"
 
   # include は OR 条件: メール・ドメインそれぞれ1ブロックにまとめる
