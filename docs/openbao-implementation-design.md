@@ -186,6 +186,10 @@ issue は **フェーズごとの親 issue + 1 PR 1 テーマの子 issue** に�
 
 **要検討**: 再起動のたびに 3 名の手動 Unseal が必要。IONOS・第3拠点の VPS 再起動は予告なく起きうる。1 ノードの Sealed は許容(2 ノードで継続)だが、**2 ノード同時 Sealed でクォーラム喪失**になる。短期は Sealed 監視を最優先アラートにし、中期は独立 KMS による Auto Unseal(全体設計の「将来検討」)への移行判断を Phase 3 完了時に行う。
 
+手動 Unseal 運用では OS の自動更新に伴う OpenBao の再起動でも Sealed になる。
+bao-02 / bao-03 は [apt-upgrade-window](../hardware/modules/apt-upgrade-window/README.md) で `apt-daily-upgrade.timer` の時刻を 03:00 / 09:00 UTC にずらし、同時再起動を避ける。
+恒久対策は Auto Unseal。
+
 ## 7. バックアップ(`modules/openbao-backup`)
 
 既存の `modules/etcd-backup`(`etcd-backup.sh` + systemd timer + age 公開鍵暗号化 + node_exporter textfile)を雛形にして、差分だけ実装する。

@@ -168,6 +168,19 @@ module "journald_limit" {
   sudo_password   = data.external.sudo_password[0].result.value
 }
 
+# unattended-upgrades の再起動で OpenBao が Sealed になるのを避けるため、ノード間で時刻をずらす(2026-11-27 の障害)。
+module "apt_upgrade_window" {
+  source = "../modules/apt-upgrade-window"
+  count  = var.enabled ? 1 : 0
+
+  host             = var.host
+  ssh_user         = var.ssh_user
+  ssh_private_key  = data.external.ssh_key[0].result.value
+  sudo_password    = data.external.sudo_password[0].result.value
+  upgrade_time_utc = var.apt_upgrade_time_utc
+  randomized_delay = "30m"
+}
+
 # 公開 IP の VPS の SSH と受信ファイアウォールを固める(kigawa-net/infra#337)。
 # WireGuard の後に適用する(ufw が wg0 を参照するため)。
 module "host_hardening" {
