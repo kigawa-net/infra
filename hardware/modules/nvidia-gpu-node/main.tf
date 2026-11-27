@@ -81,7 +81,7 @@ resource "null_resource" "nvidia_gpu_node" {
 
   provisioner "remote-exec" {
     inline = [
-      "echo '${var.sudo_password}' | sudo -S bash /tmp/nvidia-gpu-node-setup.sh && rm -f /tmp/nvidia-gpu-node-setup.sh",
+      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/nvidia-gpu-node-setup.sh && rm -f /tmp/nvidia-gpu-node-setup.sh",
     ]
   }
 }

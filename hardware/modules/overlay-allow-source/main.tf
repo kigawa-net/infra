@@ -25,7 +25,7 @@ resource "null_resource" "overlay_allow_source" {
   provisioner "remote-exec" {
     inline = [
       # root で接続するノードは sudo を使わず直接実行する。root でなければ sudo -S。
-      "run() { env OA_SOURCES='${join(" ", var.sources)}' bash /tmp/overlay-allow-source.sh; }; if [ \"$(id -u)\" -eq 0 ]; then run; else echo '${var.sudo_password}' | sudo -S env OA_SOURCES='${join(" ", var.sources)}' bash /tmp/overlay-allow-source.sh; fi",
+      "run() { env OA_SOURCES='${join(" ", var.sources)}' bash /tmp/overlay-allow-source.sh; }; if [ \"$(id -u)\" -eq 0 ]; then run; else printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env OA_SOURCES='${join(" ", var.sources)}' bash /tmp/overlay-allow-source.sh; fi",
     ]
   }
 }
