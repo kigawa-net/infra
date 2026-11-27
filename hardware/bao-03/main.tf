@@ -183,6 +183,18 @@ module "apt_upgrade_window" {
   randomized_delay = "30m"
 }
 
+# APT の自動更新時に needrestart が openbao を再起動すると Sealed になる(2026-11-27)。除外する
+module "needrestart_exclude" {
+  source = "../modules/needrestart-exclude"
+  count  = var.enabled ? 1 : 0
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key[0].result.value
+  sudo_password   = data.external.sudo_password[0].result.value
+  units           = ["openbao.service"]
+}
+
 # 公開 IP の VPS の SSH と受信ファイアウォールを固める(kigawa-net/infra#337)。
 # WireGuard の後に適用する(ufw が wg0 を参照するため)。
 module "host_hardening" {

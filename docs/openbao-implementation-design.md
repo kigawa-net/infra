@@ -188,6 +188,8 @@ issue は **フェーズごとの親 issue + 1 PR 1 テーマの子 issue** に�
 
 手動 Unseal 運用では OS の自動更新に伴う OpenBao の再起動でも Sealed になる。
 bao-02 / bao-03 は [apt-upgrade-window](../hardware/modules/apt-upgrade-window/README.md) で `apt-daily-upgrade.timer` の時刻を 03:00 / 09:00 UTC にずらし、同時再起動を避ける。
+APT の自動更新時は `DPkg::Post-Invoke` で実行される needrestart が OpenBao を再起動しうる。
+[modules/needrestart-exclude](../hardware/modules/needrestart-exclude/README.md) で `openbao.service` を再起動対象から外し、apt-upgrade-window による時刻の分散と併用する。
 恒久対策は Auto Unseal。
 
 ## 7. バックアップ(`modules/openbao-backup`)
