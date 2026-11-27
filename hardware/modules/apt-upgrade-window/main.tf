@@ -37,7 +37,7 @@ resource "null_resource" "apt_upgrade_window" {
       "dropin=/tmp/apt-upgrade-window-${self.id}.conf",
       "setup=/tmp/apt-upgrade-window-${self.id}.sh",
       "trap 'rm -f -- \"$setup\" \"$dropin\"' 0",
-      "echo '${replace(var.sudo_password, "'", "'\\''")}' | sudo -S bash \"$setup\" / \"$dropin\"",
+      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash \"$setup\" / \"$dropin\"",
     ]
   }
 }
