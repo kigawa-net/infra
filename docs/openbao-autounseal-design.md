@@ -2,6 +2,8 @@
 
 2026-11-27 版。対象は bao-01(K8s の StatefulSet)/ bao-02 / bao-03 の 3 ノード。
 
+> **2026-11-28 追記: この案は採用しなかった。** 運用コストを抑える方針となり、seal 方式は Shamir のまま「起動時に鍵で unseal する」方式([openbao-auto-unseal.md](openbao-auto-unseal.md)、PR #548)を採用した。この文書は方式の比較と、将来 Auto Unseal に移る場合の手順・リスクの記録として残す。
+
 ## 1. なぜやるか
 
 いまは Shamir 3-of-5 の手動 Unseal 運用で、ノードが再起動するたびに人手が要る。実際に 2026-11-24 と 2026-11-27 の 2 回、Sealed のままサービスが止まった(前者は `openbao-node` の変更マージ、後者は APT 自動更新 → needrestart)。
