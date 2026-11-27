@@ -10,6 +10,17 @@ variable "openbao_node_enabled" {
   default     = true
 }
 
+variable "apt_upgrade_time_utc" {
+  description = "apt-daily-upgrade.timer の日次実行時刻(UTC)"
+  type        = string
+  default     = "03:00"
+
+  validation {
+    condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.apt_upgrade_time_utc))
+    error_message = "apt_upgrade_time_utc は 24 時間制の HH:MM で指定する(例: 03:00)。"
+  }
+}
+
 variable "host" {
   description = "bao-02 の SSH の接続先(別 VPS のグローバルアドレス)"
   type        = string
