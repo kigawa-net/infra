@@ -40,18 +40,18 @@ resource "cloudflare_access_policy" "tsuchitsunagu_admin" {
   precedence     = 1
   decision       = "allow"
 
-  # include は OR 条件: メールごと・ドメインごとに個別ブロックを作る
+  # include は OR 条件: メール・ドメインそれぞれ1ブロックにまとめる
   dynamic "include" {
-    for_each = var.access_allowed_emails
+    for_each = length(var.access_allowed_emails) > 0 ? [1] : []
     content {
-      email = [include.value]
+      email = var.access_allowed_emails
     }
   }
 
   dynamic "include" {
-    for_each = var.access_allowed_email_domains
+    for_each = length(var.access_allowed_email_domains) > 0 ? [1] : []
     content {
-      email_domain = [include.value]
+      email_domain = var.access_allowed_email_domains
     }
   }
 }
