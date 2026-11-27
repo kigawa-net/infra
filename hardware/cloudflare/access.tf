@@ -28,6 +28,7 @@ resource "cloudflare_access_application" "tsuchitsunagu_admin" {
   session_duration          = var.access_session_duration
   allowed_idps              = var.access_allowed_idps
   auto_redirect_to_identity = var.access_auto_redirect_to_identity
+  app_launcher_visible      = true
 }
 
 resource "cloudflare_access_policy" "tsuchitsunagu_admin" {

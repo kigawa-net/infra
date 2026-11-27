@@ -35,7 +35,7 @@ variable "access_manage_staging" {
 variable "access_allowed_emails" {
   description = "Access で許可するメールアドレス。allowed_emails と allowed_email_domains が両方空なら Access リソースは作らない"
   type        = list(string)
-  default     = []
+  default     = ["kigawa01@outlook.jp", "account@kigawa.net"]
 }
 
 variable "access_allowed_email_domains" {
@@ -53,11 +53,11 @@ variable "access_session_duration" {
 variable "access_allowed_idps" {
   description = "許可する IdP の ID。空なら全 IdP を許可"
   type        = list(string)
-  default     = []
+  default     = ["bfa32e3c-a5d5-4f7c-9add-2a0713060ae4"]
 }
 
 variable "access_auto_redirect_to_identity" {
   description = "ログイン画面を経由せず IdP へ自動リダイレクトするか"
   type        = bool
-  default     = true
+  default     = false
 }
