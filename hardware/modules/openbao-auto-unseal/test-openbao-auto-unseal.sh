@@ -25,7 +25,8 @@ EOF
   grep -Fqx 'PartOf=openbao.service' "$work/unit"
   grep -Fqx 'Requires=openbao.service' "$work/unit"
   grep -Fqx 'ConditionPathExists=!/etc/openbao/auto-unseal.disabled' "$work/unit"
-  echo 'ok - unit を描画(FQDN、PartOf/Requires、kill switch)'
+  grep -Fqx 'WantedBy=openbao.service' "$work/unit"
+  echo 'ok - unit を描画(FQDN、PartOf/Requires、kill switch、WantedBy)'
 fi
 
 # --- 偽の curl ---
@@ -141,7 +142,7 @@ out=$(env -i PATH="$fakebin" FAKE_LOG="$work/calls" \
 [[ $(stat -c %a "$root/etc/systemd/system/openbao-auto-unseal.service") == 644 ]]
 [[ $(stat -c %a "$root/etc/openbao/auto-unseal/keys.d") == 700 ]]
 grep -Fqx 'systemctl daemon-reload' "$work/calls"
-grep -Fqx 'systemctl enable openbao-auto-unseal.service' "$work/calls"
+grep -Fqx 'systemctl reenable openbao-auto-unseal.service' "$work/calls"
 printf 'aaaa1111\n' > "$root/etc/openbao/auto-unseal/keys.d/1.txt"
 out=$(env -i PATH="$fakebin" FAKE_LOG="$work/calls" \
   /bin/bash "$here/files/openbao-auto-unseal-setup.sh" "$root/tmp/u.sh" "$root/tmp/u.service" "$root")

@@ -19,4 +19,6 @@ RestartSec=15
 TimeoutStartSec=180
 
 [Install]
-WantedBy=multi-user.target
+# openbao の起動・restart で引き込まれる(multi-user.target 経由の起動もこの連鎖で走る)。
+# PartOf だけでは、停止中の unit は再起動時に起動しない(2026-11-28 の受け入れ試験で確認)。
+WantedBy=openbao.service
