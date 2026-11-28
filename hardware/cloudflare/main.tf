@@ -137,6 +137,31 @@ resource "cloudflare_record" "apex" {
   proxied = true
 }
 
+# el-6（ドパ戦）のドメイン。2026-11-28 に el-6.kigawa.net から dopaikusa.kigawa.net へ変更した。
+# 以前はワイルドカードだけで解決していたが、正規ホストと旧ホスト（アプリが 308 で転送する）を
+# Terraform で明示する。Cloudflare 経由（ワイルドカードと同じ web-base）で、
+# TLS は *.kigawa.net の証明書を使う。
+resource "cloudflare_record" "dopaikusa" {
+  zone_id = var.zone_id
+  name    = "dopaikusa"
+  type    = "CNAME"
+  content = "web-base.kigawa.net"
+  ttl     = 1
+  proxied = true
+  # 同名レコードが手動で存在していても、内容が同じなので取り込む
+  allow_overwrite = true
+}
+
+resource "cloudflare_record" "el_6" {
+  zone_id = var.zone_id
+  name    = "el-6"
+  type    = "CNAME"
+  content = "web-base.kigawa.net"
+  ttl     = 1
+  proxied = true
+  allow_overwrite = true
+}
+
 resource "cloudflare_record" "kizuna" {
   zone_id = var.zone_id
   name    = "kizuna"
