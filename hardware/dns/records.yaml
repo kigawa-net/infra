@@ -30,6 +30,7 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
+    ingress: false
 
   - id: "diver"
     zone: kigawa.net
@@ -39,6 +40,7 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
+    ingress: true
 
   - id: "ftb"
     zone: kigawa.net
@@ -48,6 +50,7 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
+    ingress: false
 
   - id: "harbor"
     zone: kigawa.net
@@ -57,6 +60,7 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
+    ingress: true
 
   - id: "k8s"
     zone: kigawa.net
@@ -69,6 +73,7 @@ records:
     internal:
       type: A
       content: "10.0.0.100"
+    ingress: false
 
   - id: "web_base"
     zone: kigawa.net
@@ -78,6 +83,7 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: true
+    ingress: false
 
   - id: "latte_dev"
     zone: kigawa.net
@@ -90,6 +96,7 @@ records:
     internal:
       type: A
       content: "192.168.1.242"
+    ingress: true
 
   # Cloudflare はプライベート IP(10.0.0.240)の A レコードを許可しないため、
   # el4s-realtime と同じく base(ionos、TCP 素通し)経由にする。Host の振り分けは HAProxy Ingress。
@@ -101,6 +108,7 @@ records:
       content: "base.kigawa.net"
       ttl: 1
       proxied: false
+    ingress: true
 
   - id: "el4s_realtime"
     zone: kigawa.net
@@ -110,6 +118,7 @@ records:
       content: "base.kigawa.net"
       ttl: 1
       proxied: false
+    ingress: true
 
   - id: "wildcard"
     zone: kigawa.net
@@ -134,6 +143,7 @@ records:
     internal:
       type: A
       content: "10.0.0.100"
+    ingress: true
 
   # el-6（ドパ戦）のドメイン。2026-11-28 に el-6.kigawa.net から dopaikusa.kigawa.net へ変更した。
   # 以前はワイルドカードだけで解決していたが、正規ホストと旧ホスト（アプリが 308 で転送する）を
@@ -147,6 +157,7 @@ records:
       content: "web-base.kigawa.net"
       ttl: 1
       proxied: true
+    ingress: true
 
   - id: "el_6"
     zone: kigawa.net
@@ -156,6 +167,7 @@ records:
       content: "web-base.kigawa.net"
       ttl: 1
       proxied: true
+    ingress: true
 
   - id: "kizuna"
     zone: kigawa.net
@@ -168,6 +180,7 @@ records:
     internal:
       type: CNAME
       content: "mc.kigawa.net."
+    ingress: false
 
   - id: "codingcraft_test"
     zone: kigawa.net
@@ -177,6 +190,7 @@ records:
       content: "base.kigawa.net"
       ttl: 1
       proxied: false
+    ingress: false
 
   - id: "mc"
     zone: kigawa.net
@@ -189,6 +203,7 @@ records:
     internal:
       type: A
       content: "10.0.0.241"
+    ingress: false
 
   - id: "nextcloud"
     zone: kigawa.net
@@ -198,6 +213,7 @@ records:
       content: "base.kigawa.net"
       ttl: 1
       proxied: false
+    ingress: true
 
   - id: "ssh"
     zone: kigawa.net
@@ -207,6 +223,7 @@ records:
       content: "base.kigawa.net"
       ttl: 1
       proxied: false
+    ingress: false
 
   - id: "codingcraft_dev"
     zone: kigawa.net
@@ -216,6 +233,7 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
+    ingress: true
 
   - id: "mx"
     zone: kigawa.net
@@ -233,6 +251,7 @@ records:
       type: "TXT"
       content: "\"did=did:plc:akaxu3viygesttyih7nevcgk\""
       ttl: 1
+    ingress: false
 
   - id: "discord"
     zone: kigawa.net
@@ -241,6 +260,7 @@ records:
       type: "TXT"
       content: "\"dh=506b0be919d51deb7c082fbebe39aa62dad603fb\""
       ttl: 1
+    ingress: false
 
   - id: "dmarc"
     zone: kigawa.net
@@ -249,6 +269,7 @@ records:
       type: "TXT"
       content: "v=DMARC1; p=quarantine; aspf=r; adkim=r"
       ttl: 1
+    ingress: false
 
   - id: "spf"
     zone: kigawa.net
@@ -281,6 +302,7 @@ records:
       type: "TXT"
       content: "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu99alb+1txhBtW+cQ3Cq12bPZMD1mZ5IDYgV/sh73cb+QV6l/WvXGuea0ew1woNvobLKByA6SCSliI4sibQ1V8Yh/A3zC/IOxccUu0hmd36BalMXbarKX9UZRMARcd1mrsmQ+4VLXyHj7RkDHgaiprHduobs6/qUZWgFkRjH1CCDbgc08Cd6sxc2APwlynJO/zNCdnQx+kNaMTz9I3Xtf2tU9xbZWJur2UcQfbSKs0Z3ZY+5pkRFpspMDCAWDQb/nZNaMd0ADaZVkMmqu0BxX7EBbjoUZ39I3uYZBIVuTw6+iuVzZ+sLhkpQOefcQ0CyZ3n4PThCx2YWE2OyZaQ4gQIDAQAB"
       ttl: 1
+    ingress: false
 
   - id: "bao_02"
     zone: kigawa.net
@@ -290,6 +312,7 @@ records:
       content: "207.231.111.196"
       ttl: 1
       proxied: false
+    ingress: false
 
   - id: "bao_03"
     zone: kigawa.net
@@ -299,6 +322,7 @@ records:
       content: "143.203.220.195"
       ttl: 1
       proxied: false
+    ingress: false
 
   # --- 内部 DNS のみ (公開 DNS には出さない) ---
   - id: "ns"

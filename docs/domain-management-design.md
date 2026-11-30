@@ -314,7 +314,7 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 - `hardware/dns/records.yaml` を作り、`main.tf` の `cloudflare_record` を `for_each` に置き換える。
 - `moved` を 1 レコードずつ書く。値は変えない。
 - 合格条件: plan no-op。`dig` の回答が移行前後で一致。
-- **実装済み** (PR #570、28 レコード)。drift 検知の `cloudflare_dns_records` 化は provider v5 待ちのため、`drift.tf` は現状維持。
+- **実装済み** (PR #570、28 レコード)。drift 検知は #575 で全レコード化済み。
 
 ### Phase 3: 内部ゾーンの生成
 
@@ -334,11 +334,12 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 - `ingress: true` のホストと k8s の Ingress を突き合わせる検査を追加。
 - ワイルドカード証明書の対象外ドメインの Certificate を一覧化。
 - 合格条件: 不一致 0 件(または意図的な除外を明示)。
+- **実装済み** (この PR)。`scripts/check-ingress.py` が `records.yaml` の `ingress:` 宣言と `kubectl get ingress -A -o json` を比較する。CI ではなく手動/クラスタ到達可能な環境で実行する。
 
 ### Phase 6: 運用ドキュメント
 
-- `docs/network.md` に「ホスト追加は `records.yaml` → 生成 → PR → apply → Ingress」の手順を追記。
-- ロールバック手順(直前のコミットに戻して apply)を明記。
+- `docs/network.md` に「DNS レコードの変更手順」を追記(この PR)。
+- ロールバックは、直前のコミットに戻して apply する(`git revert` → PR → apply)。
 
 ---
 
