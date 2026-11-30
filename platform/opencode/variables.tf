@@ -33,3 +33,9 @@ variable "opencode_origin" {
   type        = string
   default     = "https://opencode.kigawa.net"
 }
+
+variable "code_origin" {
+  description = "OpenCode prompt relay (opencode-promptd) の公開オリジン"
+  type        = string
+  default     = "https://code.kigawa.net"
+}
