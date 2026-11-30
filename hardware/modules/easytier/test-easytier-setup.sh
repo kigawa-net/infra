@@ -93,6 +93,12 @@ check "credential なしでも成功する" 0 "$rc"
 check "credential が無ければ env ファイルを置かない" "no" "$([ -e "$work/root/etc/credential.env" ] && echo yes || echo no)"
 check "credential が無ければ unit に EnvironmentFile を付けない" "0" "$(grep -c EnvironmentFile "$work/root/unit/easytier.service")"
 
+# 2e. ET_SECURE_MODE=true のときだけ unit に Environment 行を付ける(TOML だけでは hub の鍵が生成されないため)
+ET_SECURE_MODE=true run "$sha"; rc=$?
+check "ET_SECURE_MODE=true でも成功する" 0 "$rc"
+check "unit に ET_SECURE_MODE を付ける" "1" "$(grep -c '^Environment=ET_SECURE_MODE=true$' "$work/root/unit/easytier.service")"
+run "$sha"; check "既定では ET_SECURE_MODE 行を付けない" "0" "$(grep -c ET_SECURE_MODE "$work/root/unit/easytier.service")"
+
 # 3. 同じバージョンが入っていれば、ダウンロードしない(zip を消しても成功し、設定は更新される)
 mv "$work/dl/v${version}/$zip_name" "$work/dl/v${version}/moved.zip"
 printf 'instance_name = "t2"\n' > "$work/easytier.toml"

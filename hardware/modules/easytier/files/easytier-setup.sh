@@ -8,6 +8,8 @@
 # ET_CREDENTIAL を読み、0600 の $conf_dir/credential.env に移して unit の EnvironmentFile で参照する。
 # 理由: TOML の [secure_mode] に秘密鍵だけ書いても公開鍵の導出が行われず handshake が失敗するため、
 # 自分の認証は CLI/ENV 経路(--credential / ET_CREDENTIAL)に任せる。Secret はプロセス引数に出さない。
+# hub も同様に TOML だけでは鍵が生成されず 'local private key is not set' で全接続を落とすため、
+# ET_SECURE_MODE=true の Environment 行で process_secure_mode_cfg を通す。値は true/false のみで Secret ではない。
 # ET_BIN_DIR / ET_CONF_DIR / ET_UNIT_DIR / ET_DOWNLOAD_BASE は、テスト(test-easytier-setup.sh)で差し替える。
 set -eo pipefail
 export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -66,6 +68,12 @@ if [ -f "$credential_src" ] && grep -q '^ET_CREDENTIAL=.\+' "$credential_src" 2>
   credential_env_line="EnvironmentFile=$conf_dir/credential.env"
 fi
 
+# Secure Mode の鍵生成は TOML だけでは行われないため、ET_SECURE_MODE=true を unit に書く。
+secure_env_line=""
+if [ "${ET_SECURE_MODE:-false}" = "true" ]; then
+  secure_env_line="Environment=ET_SECURE_MODE=true"
+fi
+
 cat > "$unit_dir/easytier.service" <<UNIT
 [Unit]
 Description=EasyTier
@@ -74,6 +82,7 @@ Wants=network-online.target
 
 [Service]
 ${credential_env_line}
+${secure_env_line}
 ExecStart=$bin_dir/easytier-core -c $conf_dir/easytier.toml
 Restart=always
 RestartSec=5
