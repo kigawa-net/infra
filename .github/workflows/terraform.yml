@@ -333,7 +333,7 @@ jobs:
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           # The default Node-based CLI wrapper isn't usable here — this self-hosted
           # runner (arc-runner-set-infra) doesn't have node on PATH, so `terraform`
           # would fail with "env: 'node': No such file or directory". Plan/apply

@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           terraform_wrapper: false
       # version 固定 + checksum 検証(#190)
       - name: Install bws CLI
@@ -121,7 +121,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           terraform_wrapper: false
       - run: ./scripts/install-bws.sh
       - run: bws secret list > /dev/null
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           terraform_wrapper: false
       - run: ./scripts/install-bws.sh
       - run: bws secret list > /dev/null
