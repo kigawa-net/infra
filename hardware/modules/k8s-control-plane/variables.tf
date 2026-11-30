@@ -38,7 +38,7 @@ variable "cni_manifest_url" {
 }
 
 variable "join_token" {
-  description = "kubeadm join トークン。空の場合はkubeadm initを実行"
+  description = "kubeadm join トークン。空の場合はkubeadm initを実行。実行時環境変数で渡すためtriggersの対象外（planのたびの再発行で置換が出ないように）"
   type        = string
   default     = ""
 }
