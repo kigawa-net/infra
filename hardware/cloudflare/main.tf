@@ -29,6 +29,16 @@ resource "cloudflare_zone_settings_override" "kigawa_net" {
   }
 }
 
+# Cloudflare Web Analytics（RUM）の自動注入を有効にする。
+# 2026-11-28 の公開時点ではゾーン全体で無効だった（beacon が注入されない）ため、IaC で site を作る。
+# 有効になると Cloudflare が HTML に beacon.min.js を自動で入れる（アプリ側の no-transform は外し済み）。
+# 既に site が存在する場合は、`terraform import <account_id>/<site_tag>` が必要。
+resource "cloudflare_web_analytics_site" "kigawa_net" {
+  account_id   = var.account_id
+  zone_tag     = var.zone_id
+  auto_install = true
+}
+
 # --- A records ---
 
 resource "cloudflare_record" "base" {
