@@ -51,5 +51,8 @@ resource "cloudflare_record" "public" {
   ttl      = try(each.value.ttl, 1)
   proxied  = try(each.value.proxied, false)
   priority = try(each.value.priority, null)
+
+  # 既存の手動レコードを取り込むためのフラグ。値の変更ではない。
+  allow_overwrite = try(each.value.allow_overwrite, false)
 }
 
