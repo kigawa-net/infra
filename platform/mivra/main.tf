@@ -5,8 +5,10 @@
 # secret 無しで token exchange できる)ため、どちらも public クライアントにする。
 #
 # redirect URI は Keycloak 側で完全一致になるので、/auth/callback だけを登録する。
-# 本番/staging は custom domain (mivra.kigawa.net / admin.mivra.kigawa.net と
+# 本番/staging は custom domain (mivra.kigawa.net / mivra-admin.kigawa.net と
 # それぞれの -staging)で配信し、cdn の workers.dev もフォールバックとして残す。
+# admin は 3 階層 (admin.mivra.kigawa.net) にすると *.kigawa.net のワイルドカード
+# 証明書が効かず TLS が失敗するため、2 階層の mivra-admin.kigawa.net にしている。
 
 resource "keycloak_openid_client" "mivra_web" {
   realm_id  = var.keycloak_realm
@@ -59,16 +61,16 @@ resource "keycloak_openid_client" "mivra_admin" {
   valid_redirect_uris = [
     "http://localhost:8787/auth/callback",
     "http://127.0.0.1:8787/auth/callback",
-    "https://admin.mivra.kigawa.net/auth/callback",
-    "https://admin.mivra-staging.kigawa.net/auth/callback",
+    "https://mivra-admin.kigawa.net/auth/callback",
+    "https://mivra-admin-staging.kigawa.net/auth/callback",
     "https://mivra-admin-production.kigawa-e9f.workers.dev/auth/callback",
     "https://mivra-admin-staging.kigawa-e9f.workers.dev/auth/callback",
   ]
 
   web_origins = [
     "http://localhost:8787",
-    "https://admin.mivra.kigawa.net",
-    "https://admin.mivra-staging.kigawa.net",
+    "https://mivra-admin.kigawa.net",
+    "https://mivra-admin-staging.kigawa.net",
     "https://mivra-admin-production.kigawa-e9f.workers.dev",
     "https://mivra-admin-staging.kigawa-e9f.workers.dev",
   ]
