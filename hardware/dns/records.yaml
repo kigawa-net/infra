@@ -6,6 +6,20 @@ zones:
   kigawa.net:
     cloudflare:
       zone_id: "ac52b110a9b655a56a9738d95bc28591"
+    internal:
+      enabled: true
+      soa_mname: ns.kigawa.net.
+      nameservers: [ns.kigawa.net.]
+      contact: contact.kigawa.net.
+      default_ttl: 86400
+
+  onemc.world:
+    internal:
+      enabled: true
+      soa_mname: ns.onemc.world.
+      nameservers: [ns.kigawa.net.]
+      contact: contact.kigawa.net.
+      default_ttl: 86400
 
 records:
   - id: "base"
@@ -52,6 +66,9 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
+    internal:
+      type: A
+      content: "10.0.0.100"
 
   - id: "web_base"
     zone: kigawa.net
@@ -70,6 +87,9 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
+    internal:
+      type: A
+      content: "192.168.1.242"
 
   # Cloudflare はプライベート IP(10.0.0.240)の A レコードを許可しないため、
   # el4s-realtime と同じく base(ionos、TCP 素通し)経由にする。Host の振り分けは HAProxy Ingress。
@@ -99,6 +119,9 @@ records:
       content: "web-base.kigawa.net"
       ttl: 1
       proxied: true
+    internal:
+      type: A
+      content: "10.0.0.240"
 
   - id: "apex"
     zone: kigawa.net
@@ -108,6 +131,9 @@ records:
       content: "web-base.kigawa.net"
       ttl: 1
       proxied: true
+    internal:
+      type: A
+      content: "10.0.0.100"
 
   # el-6（ドパ戦）のドメイン。2026-11-28 に el-6.kigawa.net から dopaikusa.kigawa.net へ変更した。
   # 以前はワイルドカードだけで解決していたが、正規ホストと旧ホスト（アプリが 308 で転送する）を
@@ -139,6 +165,9 @@ records:
       content: "base.kigawa.net"
       ttl: 1
       proxied: false
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
 
   - id: "codingcraft_test"
     zone: kigawa.net
@@ -157,6 +186,9 @@ records:
       content: "base.kigawa.net"
       ttl: 1
       proxied: false
+    internal:
+      type: A
+      content: "10.0.0.241"
 
   - id: "nextcloud"
     zone: kigawa.net
@@ -259,3 +291,189 @@ records:
       content: "143.203.220.195"
       ttl: 1
       proxied: false
+
+  # --- 内部 DNS のみ (公開 DNS には出さない) ---
+  - id: "ns"
+    zone: kigawa.net
+    name: "ns"
+    internal:
+      type: A
+      content: "10.0.0.103"
+
+  - id: "karmada"
+    zone: kigawa.net
+    name: "karmada"
+    internal:
+      type: A
+      content: "10.0.0.242"
+
+  - id: "mod_internal"
+    zone: kigawa.net
+    name: "mod"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "oyu_internal"
+    zone: kigawa.net
+    name: "oyu"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "lunail_internal"
+    zone: kigawa.net
+    name: "lunail"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "atm10_internal"
+    zone: kigawa.net
+    name: "atm10"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "one_internal"
+    zone: kigawa.net
+    name: "one"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "one_wildcard_internal"
+    zone: kigawa.net
+    name: "*.one"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  # Cloudflare Workers のカスタムドメイン。ワイルドカードだと LAN から 10.0.0.240 に直行して 404 になるため、Cloudflare の anycast IP を返す。TTL 300。
+  - id: "mivra_staging_1"
+    zone: kigawa.net
+    name: "mivra-staging"
+    internal:
+      type: A
+      content: "104.21.25.176"
+      ttl: 300
+
+  - id: "mivra_staging_2"
+    zone: kigawa.net
+    name: "mivra-staging"
+    internal:
+      type: A
+      content: "172.67.134.110"
+      ttl: 300
+
+  - id: "mivra_admin_staging_1"
+    zone: kigawa.net
+    name: "mivra-admin-staging"
+    internal:
+      type: A
+      content: "104.21.25.176"
+      ttl: 300
+
+  - id: "mivra_admin_staging_2"
+    zone: kigawa.net
+    name: "mivra-admin-staging"
+    internal:
+      type: A
+      content: "172.67.134.110"
+      ttl: 300
+
+  - id: "mivra_1"
+    zone: kigawa.net
+    name: "mivra"
+    internal:
+      type: A
+      content: "104.21.25.176"
+      ttl: 300
+
+  - id: "mivra_2"
+    zone: kigawa.net
+    name: "mivra"
+    internal:
+      type: A
+      content: "172.67.134.110"
+      ttl: 300
+
+  - id: "mivra_admin_1"
+    zone: kigawa.net
+    name: "mivra-admin"
+    internal:
+      type: A
+      content: "104.21.25.176"
+      ttl: 300
+
+  - id: "mivra_admin_2"
+    zone: kigawa.net
+    name: "mivra-admin"
+    internal:
+      type: A
+      content: "172.67.134.110"
+      ttl: 300
+
+  - id: "onemc_ns"
+    zone: onemc.world
+    name: "ns"
+    internal:
+      type: A
+      content: "10.0.0.103"
+
+  - id: "onemc_apex"
+    zone: onemc.world
+    name: "@"
+    internal:
+      type: A
+      content: "10.0.0.241"
+
+  - id: "onemc_mc"
+    zone: onemc.world
+    name: "mc"
+    internal:
+      type: A
+      content: "10.0.0.241"
+
+  - id: "onemc_build"
+    zone: onemc.world
+    name: "build"
+    internal:
+      type: CNAME
+      content: "mc.onemc.world."
+
+  # 未定義のサブドメインは mc-router へ。ホスト名ごとの振り分けは Service の mc-router.itzg.me/externalServerName で行う。
+  - id: "onemc_wildcard"
+    zone: onemc.world
+    name: "*"
+    internal:
+      type: A
+      content: "10.0.0.241"
+
+  - id: "onemc_api_karmada"
+    zone: onemc.world
+    name: "api.karmada"
+    internal:
+      type: A
+      content: "10.0.0.242"
+
+  - id: "onemc_etcd_inuyama"
+    zone: onemc.world
+    name: "etcd-inuyama.karmada"
+    internal:
+      type: A
+      content: "10.0.0.243"
+
+  - id: "onemc_etcd_soichiro"
+    zone: onemc.world
+    name: "etcd-soichiro.karmada"
+    internal:
+      type: A
+      content: "10.255.10.12"
+
+  - id: "onemc_etcd_ionos"
+    zone: onemc.world
+    name: "etcd-ionos.karmada"
+    internal:
+      type: A
+      content: "172.31.254.2"

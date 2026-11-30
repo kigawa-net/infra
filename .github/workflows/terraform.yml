@@ -61,6 +61,11 @@ jobs:
       - name: Install jq
         run: sudo apt-get update -q && sudo apt-get install -y -q jq
 
+      - name: zone 生成物の一致確認
+        run: |
+          python3 -m pip install --user --quiet pyyaml
+          python3 scripts/gen-dns.py --check
+
       - name: 変更されたモジュールを検出
         id: detect
         run: |
