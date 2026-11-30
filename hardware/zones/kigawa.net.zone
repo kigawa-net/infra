@@ -1,7 +1,7 @@
 $ORIGIN kigawa.net.
 $TTL 86400
 kigawa.net.     IN      SOA     ns.kigawa.net. contact.kigawa.net. (
-                2026111301      ; Serial
+                2026113001      ; Serial
                 10800           ; refresh
                 600             ; retry
                 86400           ; expire
@@ -13,6 +13,13 @@ kigawa.net.             IN A            10.0.0.100
 mc.kigawa.net.          IN A            10.0.0.241
 latte-dev.kigawa.net.         IN A            192.168.1.242
 *.kigawa.net.           IN A            10.0.0.240
+; Cloudflare Workers のカスタムドメイン。ワイルドカードのままだと、LAN から
+; 10.0.0.240 の Ingress に直行し、Ingress が無いので 404 "Not Found" になる。
+; そのため、この 2 つだけは Cloudflare の anycast IP を返して、外部と同じ経路にする。
+mivra-staging.kigawa.net.       IN A    104.21.25.176
+mivra-staging.kigawa.net.       IN A    172.67.134.110
+mivra-admin-staging.kigawa.net. IN A    104.21.25.176
+mivra-admin-staging.kigawa.net. IN A    172.67.134.110
 k8s.kigawa.net.         IN A            10.0.0.100
 karmada.kigawa.net.     IN A            10.0.0.242
 mod.kigawa.net.         IN CNAME        mc.kigawa.net.
