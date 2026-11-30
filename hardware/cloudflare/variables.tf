@@ -1,5 +1,5 @@
 variable "api_token_bitwarden_id" {
-  description = "Cloudflare APIトークンのBitwarden ID (Zone:DNS:Edit, Zone:Zone:Read 権限。Cloudflare Access を管理する場合は Account: Access: Apps and Policies = Edit も必要)"
+  description = "Cloudflare APIトークンのBitwarden ID (Zone:DNS:Edit, Zone:Zone:Read 権限。Cloudflare Access を管理する場合は Account: Access: Apps and Policies = Edit も必要。tokens.tf の DNS-01 トークンを作るには User: API Tokens = Edit も必要)"
   type        = string
   default     = "2ca12501-85e3-4b5b-a4e7-b4a201031365"
 }
@@ -14,6 +14,18 @@ variable "account_id" {
   description = "Cloudflare アカウントID（R2バケット等アカウントスコープのリソース管理に使用）"
   type        = string
   default     = "e9f30fd43ef4cc3d46050e34dad5c811"
+}
+
+variable "bao_02_public_ip" {
+  description = "bao-02 の公開 IP。DNS-01 トークンの Client IP Filtering 用 (hardware/bao-02 の host と一致させる)"
+  type        = string
+  default     = "207.231.111.196"
+}
+
+variable "bao_03_public_ip" {
+  description = "bao-03 の公開 IP。DNS-01 トークンの Client IP Filtering 用 (hardware/bao-03 の host と一致させる)"
+  type        = string
+  default     = "143.203.220.195"
 }
 
 variable "access_admin_domains" {
