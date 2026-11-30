@@ -380,6 +380,12 @@ variable "easytier_network_secret_bitwarden_id" {
   default     = "698da56c-a169-4837-93a1-b4f00107b513"
 }
 
+variable "easytier_credential_secret_bitwarden_id" {
+  description = "credential 認証のエッジが使う秘密鍵の bws の ID(easytier-credential-<ノード名>)。空なら credential を使わない。secure_mode_enabled = true と併せて設定する"
+  type        = string
+  default     = ""
+}
+
 variable "easytier_network_name" {
   type    = string
   default = "kigawa-net"

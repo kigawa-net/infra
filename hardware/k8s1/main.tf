@@ -358,6 +358,19 @@ data "external" "easytier_network_secret" {
   ]
 }
 
+# credential 認証のエッジが使う秘密鍵(bws から読む。ID が空のときは Bitwarden に触れず、何も作らない)
+data "external" "easytier_credential_secret" {
+  count = var.easytier_enabled && var.easytier_credential_secret_bitwarden_id != "" ? 1 : 0
+
+  program = ["bash", "-c", <<-EOT
+    source "${path.module}/../../lib/bws-retry.sh"
+    value=$(bws_get_value "${var.easytier_credential_secret_bitwarden_id}") || exit 1
+    if [ -z "$value" ] || [ "$value" = "null" ]; then echo "easytier_credential_secret: bws secret is empty" >&2; exit 1; fi
+    jq -n --arg value "$value" '{"value": $value}'
+  EOT
+  ]
+}
+
 # Inuyama(NAT 配下)の Overlay ノード。公開 Peer 2 台へ接続する。WireGuard・FRR・BGP・Kubernetes には触れない。
 # control-plane は ufw を使わないため、Overlay からの受信は、modules/overlay-firewall(iptables)で、easytier より先に許可リスト制にする(既定は何も許可しない)。
 module "overlay_firewall" {
@@ -390,9 +403,11 @@ module "easytier" {
   easytier_sha256     = var.easytier_sha256
   secure_mode_enabled = var.easytier_secure_mode_enabled
   network_name        = var.easytier_network_name
-  network_secret      = data.external.easytier_network_secret[0].result.value
-  overlay_address     = var.easytier_overlay_address
-  peers               = var.easytier_peers
+  # secure 有効時は credential 認証のエッジ(secret なし)。無効時は従来どおり secret 方式で、描画内容は変わらない。
+  network_secret    = var.easytier_secure_mode_enabled ? null : data.external.easytier_network_secret[0].result.value
+  credential_secret = var.easytier_secure_mode_enabled && var.easytier_credential_secret_bitwarden_id != "" ? data.external.easytier_credential_secret[0].result.value : null
+  overlay_address   = var.easytier_overlay_address
+  peers             = var.easytier_peers
 }
 
 # Overlay 上の GRE トンネル(設計: docs/frr-gre-overlay-design.md §2〜§3)。gre_overlay_enabled = false のときは何も作らない。
