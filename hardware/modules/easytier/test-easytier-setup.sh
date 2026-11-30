@@ -80,6 +80,19 @@ check "8443/udp を allow する" "1" "$(grep -c '^ufw insert 1 allow in from 10
 check "deny は allow より先に足す(allow を insert 1 で先頭に入れるため)" "1" "$(awk '/deny in from/{d=NR} /allow in from 10.250/{a=(a?a:NR)} END{print (d<a)?1:0}' "$work/log")"
 ET_OVERLAY_CIDR=10.250.0.0/24 run "$sha" >/dev/null 2>&1; check "許可リストが空でも deny は足す" "1" "$(grep -c 'deny in from 10.250.0.0/24' "$work/log")"
 
+# 2d. credential.env があるときだけ unit に EnvironmentFile を付け、0600 で置く
+printf 'ET_CREDENTIAL=dGVzdA==\n' > "$work/credential.env"
+ET_CREDENTIAL_SRC="$work/credential.env" run "$sha"; rc=$?
+check "credential ありでも成功する" 0 "$rc"
+check "credential.env を 0600 で置く" "600" "$(stat -c %a "$work/root/etc/credential.env")"
+check "unit に EnvironmentFile を付ける" "1" "$(grep -c -- "EnvironmentFile=$work/root/etc/credential.env" "$work/root/unit/easytier.service")"
+check "credential の値は unit に出さない" "0" "$(grep -c 'dGVzdA==' "$work/root/unit/easytier.service")"
+printf '# no credential\n' > "$work/empty-credential.env"
+ET_CREDENTIAL_SRC="$work/empty-credential.env" run "$sha"; rc=$?
+check "credential なしでも成功する" 0 "$rc"
+check "credential が無ければ env ファイルを置かない" "no" "$([ -e "$work/root/etc/credential.env" ] && echo yes || echo no)"
+check "credential が無ければ unit に EnvironmentFile を付けない" "0" "$(grep -c EnvironmentFile "$work/root/unit/easytier.service")"
+
 # 3. 同じバージョンが入っていれば、ダウンロードしない(zip を消しても成功し、設定は更新される)
 mv "$work/dl/v${version}/$zip_name" "$work/dl/v${version}/moved.zip"
 printf 'instance_name = "t2"\n' > "$work/easytier.toml"

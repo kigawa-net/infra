@@ -4,6 +4,10 @@
 # 任意: ET_UFW_ALLOW(空白区切りの 11010/tcp など)。ufw が入っていれば、そのポートの受信を許可する。
 # 任意: ET_OVERLAY_CIDR(Overlay のネットワーク)と ET_OVERLAY_ALLOW(許可するポート)。ufw が入っていれば、Overlay からの受信を、ET_OVERLAY_ALLOW だけに絞る。
 # 設定ファイルは /tmp/easytier.toml(ET_CONFIG_SRC で変更可)から読む。
+# credential 認証のエッジでは /tmp/easytier-credential.env(ET_CREDENTIAL_SRC で変更可)から
+# ET_CREDENTIAL を読み、0600 の $conf_dir/credential.env に移して unit の EnvironmentFile で参照する。
+# 理由: TOML の [secure_mode] に秘密鍵だけ書いても公開鍵の導出が行われず handshake が失敗するため、
+# 自分の認証は CLI/ENV 経路(--credential / ET_CREDENTIAL)に任せる。Secret はプロセス引数に出さない。
 # ET_BIN_DIR / ET_CONF_DIR / ET_UNIT_DIR / ET_DOWNLOAD_BASE は、テスト(test-easytier-setup.sh)で差し替える。
 set -eo pipefail
 export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -15,6 +19,7 @@ bin_dir="${ET_BIN_DIR:-/usr/local/bin}"
 conf_dir="${ET_CONF_DIR:-/etc/easytier}"
 unit_dir="${ET_UNIT_DIR:-/etc/systemd/system}"
 config_src="${ET_CONFIG_SRC:-/tmp/easytier.toml}"
+credential_src="${ET_CREDENTIAL_SRC:-/tmp/easytier-credential.env}"
 base="${ET_DOWNLOAD_BASE:-https://github.com/EasyTier/EasyTier/releases/download}"
 zip_name="easytier-linux-${ET_ARCH}-v${ET_VERSION}.zip"
 
@@ -54,6 +59,13 @@ fi
 install -d -m 700 "$conf_dir"
 install -m 600 "$config_src" "$conf_dir/easytier.toml"
 
+# credential.env があるときだけ unit に EnvironmentFile を付ける。無いときは従来どおり。
+credential_env_line=""
+if [ -f "$credential_src" ] && grep -q '^ET_CREDENTIAL=.\+' "$credential_src" 2>/dev/null; then
+  install -m 600 "$credential_src" "$conf_dir/credential.env"
+  credential_env_line="EnvironmentFile=$conf_dir/credential.env"
+fi
+
 cat > "$unit_dir/easytier.service" <<UNIT
 [Unit]
 Description=EasyTier
@@ -61,6 +73,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+${credential_env_line}
 ExecStart=$bin_dir/easytier-core -c $conf_dir/easytier.toml
 Restart=always
 RestartSec=5
