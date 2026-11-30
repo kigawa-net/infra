@@ -1,4 +1,4 @@
-# ドメイン・DNS 一元管理 設計書
+# ドメイン・DNS 一元管理 設計書(対象: `kigawa.net`)
 
 **状態:** 設計案(レビュー前)
 **対象リポジトリ:** `kigawa-net/infra`(公開 DNS の Terraform、内部 DNS のゾーンファイル)
@@ -10,7 +10,7 @@
 
 「ドメインの一元管理」を、次の 2 つに分けて実現する。
 
-1. **公開 DNS を全ドメイン Terraform 化する** — Cloudflare の UI でしか触っていないゾーン・レコードをなくし、`kigawa.net` 以外もコードで管理する。
+1. **公開 DNS(`kigawa.net`)を Terraform 化する** — Cloudflare の UI で触るレコードをなくす。今回の対象は `kigawa.net` のみとし、他ドメインは別管理のままにする。
 2. **単一のホスト定義から自動生成する** — ホスト名ごとの「公開レコード」「内部レコード」を 1 つの定義ファイルに書き、Cloudflare レコードと Knot ゾーンファイルをそこから生成する。ホスト追加のときに 2〜3 箇所を別々に編集する状態をやめる。
 
 登録(レジストラ)・更新期限の一元化は本 design の対象外とし、棚卸し(Phase 0)で実態を把握したうえで別途判断する。
@@ -34,18 +34,14 @@
 - drift 検知は `latte-dev` の A レコード 1 件だけ(`hardware/cloudflare/drift.tf`)。しかも provider v4 に「同名複数レコードを返す data ソース」が無いため、Cloudflare API を直接 `curl` している(`drift.tf:32-53`)。
 - 公開 DNS の Terraform は provider `~> 4.0`(`hardware/cloudflare/versions.tf:18-22`)。Access も同じ root で管理している(`access.tf`)。
 
-### 2.2 把握できていないドメインがある
+### 2.2 対象外のドメイン(別管理)
 
-リポジトリ内の記述から存在は分かるが、**どこで DNS を管理しているかがこのリポジトリからは分からない**ドメインがある。
+今回は `kigawa.net` のみを対象とする。次のドメインは別管理のままにし、この design では変更しない。
 
-- `onemc.world`(内部ゾーンは管理、公開 DNS は管理外)
-- `shifutomo.com`(`docs/istio-ingress-migration-design.md:25-26`)
-- `pixelsia.net`(同上、`user.pixelsia.net`)
-- その他、個人・別組織のドメイン(棚卸しで確定させる)
+- `onemc.world`(内部ゾーンは `hardware/zones/` で管理、公開 DNS は管理外)
+- `shifutomo.com` / `pixelsia.net`(経路・管理場所ともこのリポジトリの外)
 
-Cloudflare の API トークンも、手元の `bws` 資格情報が失効しており(`invalid_client`)、現時点でゾーン一覧を機械的に取得できなかった。Phase 0 でトークンを整備して棚卸しする。
-
-2026-11-30 の初回棚卸し(`CLOUDFLARE_API_TOKEN` を使用)では、アカウント `kigawa` の `kigawa.net` だけが見えた。`onemc.world` / `shifutomo.com` / `pixelsia.net` はこのトークンのスコープ外か、別アカウントにある。結果は `docs/domain-inventory.md`(ACME の一時レコードは除外)。
+2026-11-30 の棚卸しでは、使用した `CLOUDFLARE_API_TOKEN` に見えたのはアカウント `kigawa` の `kigawa.net` だけだった。他ドメインはスコープ外か別アカウントにあり、必要になった時点で Phase 4 として追加する。結果は `docs/domain-inventory.md`(ACME の一時レコードは除外)。
 
 ### 2.3 ホスト追加の手順が分散している
 
@@ -63,7 +59,7 @@ Cloudflare の API トークンも、手元の `bws` 資格情報が失効して
 
 ### 目標
 
-- すべての公開ゾーン・レコードが Terraform の管理下にあり、UI での手作業が無い。
+- `kigawa.net` の公開レコードが Terraform の管理下にあり、UI での手作業が無い。
 - ホスト 1 件につき 1 つの定義(公開値・内部値・proxied・TTL・Ingress の要否)を書けば、公開レコードと内部ゾーンが生成される。
 - 定義と実態の差分(drift・余計なレコード・Serial 上げ忘れ)を CI が検出する。
 - 既存レコードの移行は **plan が no-op** であることを合格条件にする(実際の DNS 回答を変えない)。
@@ -204,7 +200,7 @@ resource "cloudflare_dns_record" "public" {
 ポイント:
 
 - **複数ゾーン**: `zone_id` をゾーン名から引く。root module は 1 つのまま、state も 1 つ。
-- **全ドメイン**: `zones` に足すだけで、そのドメインのレコードが `for_each` の対象になる。トークンは「全ゾーンの Zone:Read + DNS:Edit」を持つアカウントスコープのものに替える(現行はおそらく kigawa.net 限定)。
+- **複数ゾーン対応(将来)**: `zones` に足すだけで、そのドメインのレコードが `for_each` の対象になる。今回の `zones` は `kigawa.net` のみ。他ドメインを足すときは、そのゾーンを読めるトークン権限が必要になる。
 - **既存レコードの移行**: `moved` ブロックで 1 件ずつ新しいアドレスへ移す。例:
 
   ```hcl
@@ -246,7 +242,7 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 ### 4.6 Ingress・証明書との関係
 
 - `*.kigawa.net` は Cloudflare のワイルドカード DNS と cert-manager のワイルドカード証明書で足りるため、**ホスト追加時に DNS 定義は不要**なのが現状。この場合も `records.yaml` に `ingress: true` だけ書く(または「ワイルドカードで足りる」ことをコメントで残す)運用にする。
-- `shifutomo.com` / `pixelsia.net` / `onemc.world` はワイルドカード証明書の対象外で、ホストごとの Certificate が要る。DNS 定義と証明書の対応は Phase 5 で棚卸しする。
+- `shifutomo.com` / `pixelsia.net` / `onemc.world` は対象外(別管理)。今回の `kigawa.net` はワイルドカード証明書で足りる。
 - Ingress マニフェストの生成は **この design では行わない**(別リポジトリ・別ライフサイクル)。まずは「DNS 定義にある `ingress: true` のホストが k8s 側にもあるか」を検査するに留める。
 
 ### 4.7 provider v5 への移行
@@ -266,16 +262,11 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 
 移行は **DNS 定義の変更と混ぜない**。provider 更新 + `moved` + import だけで plan no-op にする PR を 1 本作り、その後で YAML 化する。
 
-### 4.8 全ドメインの棚卸し(Phase 0)
+### 4.8 棚卸し(Phase 0)
 
-コードを書く前に、次を確定させる。
+対象は `kigawa.net` のみ。`scripts/inventory-dns.sh` で全レコードを `docs/domain-inventory.md` に出力した(2026-11-30 時点で 33 レコード。ACME challenge 29 件は除外)。
 
-1. Cloudflare アカウント内の全ゾーン(`GET /zones`)と、各ゾーンの全レコード(`GET /zones/{id}/dns_records`)。
-2. Cloudflare に無いドメインの DNS ホスト(さくら、お名前.com、AWS Route 53 など)と、その API/UI。
-3. レジストラ、更新期限、DNSSEC の有無、メール(MX/SPF/DKIM/DMARC)の管理場所。
-4. 各ドメインの経路(Cloudflare プロキシ / DNS-only / ionos haproxy / 別ホスト)。
-
-成果物は `docs/domain-inventory.md`(秘密は載せない。ゾーン ID とレコードの内容まで。トークン・更新用パスワードは載せない)。この棚卸しが終わるまで「全ドメイン Terraform 化」の完了条件は定義できない。
+他ドメイン(`onemc.world` / `shifutomo.com` / `pixelsia.net`)は今回の対象外。必要になった時点で、管理アカウント・レジストラ・経路を確認して `zones` に追加する(Phase 4)。
 
 ---
 
@@ -287,7 +278,7 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 | B. ExternalDNS | k8s の Ingress/Service から Cloudflare と内部 DNS を自動登録 | ホスト追加が Ingress だけで済む | 所有権(TXT registry)と Terraform の競合。静的な MX/TXT は結局手書き。drift の原因が増える | 将来の選択肢 |
 | C. ゾーンごとに root module を分割 | `hardware/cloudflare-kigawa-net` など | blast radius が小さい | module と state が増える。共通定義が分散する | 却下(まず 1 root) |
 | D. DNS 管理 SaaS(Terraform Cloud 等) | 外部で状態管理 | UI と履歴 | 既存の R2 backend / CI を捨てる理由が無い | 却下 |
-| E. Cloudflare Registrar へ集約 | 登録・更新も Cloudflare | 更新管理が 1 箇所 | 移管の手間・TLD 制約・既存メール設定への影響 | Phase 0 後に別途判断 |
+| E. Cloudflare Registrar へ集約 | 登録・更新も Cloudflare | 更新管理が 1 箇所 | 移管の手間・TLD 制約・既存メール設定への影響 | 対象外(必要になったら別途判断) |
 
 ---
 
@@ -295,12 +286,12 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 
 各 Phase は独立した issue / PR とし、**前の Phase の plan が no-op であること**を次の Phase の開始条件にする。
 
-### Phase 0: 棚卸し(コード変更なし)
+### Phase 0: 棚卸し
 
-- `scripts/inventory-dns.sh` で Cloudflare の全ゾーン・全レコードを Markdown/TSV に出力する(トークンは出力しない)。
+- `scripts/inventory-dns.sh` で `kigawa.net` の全レコードを Markdown/TSV に出力する(トークンは出力しない)。
 - 出力をもとに、レジストラ、更新期限、経路、メール設定を `docs/domain-inventory.md` にまとめる。
-- 失効している `bws` 資格情報を復旧し、全ゾーンを読める API トークンを用意する。
-- 合格条件: `docs/domain-inventory.md` に「管理場所不明」のドメインが 0 件。
+- 失効している `bws` 資格情報は今回使わず、`CLOUDFLARE_API_TOKEN`(環境変数)を使った。恒久運用では Bitwarden / OpenBao のどちらに置くかを決める。
+- 合格条件: `docs/domain-inventory.md` に `kigawa.net` の全レコードが出ており、Terraform の定義と突き合わせられる。
 
 ### Phase 1: provider v5 + 複数ゾーン対応の土台
 
@@ -321,11 +312,10 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 - 最初の生成で Serial が上がるが、内容は同一であることを `diff` で確認する(コメント・順序の差だけ)。
 - 合格条件: `gen-dns.py --check` が green。k8s1/k8s2/k8s4 の apply 後、`dig +short k8s.kigawa.net @10.0.0.53` と `onemc.world` の代表レコードが期待値。
 
-### Phase 4: 他ドメインの追加
+### Phase 4: 他ドメインの追加(今回は対象外)
 
-- 棚卸しで判明したゾーンを `zones` に追加する。1 ゾーンずつ PR を分ける。
-- ドメインごとに、トークン権限・proxied の可否(MC は DNS-only)・証明書・Access の有無を確認。
-- 合格条件: 各ゾーンで plan no-op、`dig @1.1.1.1` の回答が移行前後で一致。
+- `kigawa.net` 以外は別管理のまま。必要になったら、管理アカウント・トークン・証明書を確認して `zones` に 1 ゾーンずつ追加する。
+- 追加時の合格条件: plan no-op、`dig @1.1.1.1` の回答が移行前後で一致。
 
 ### Phase 5: Ingress・証明書の整合(任意)
 
@@ -357,13 +347,15 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 
 ## 8. 未確定事項(レビューで決めたい)
 
-1. **棚卸しの対象**: 個人・別組織のドメインも含めるか。含める場合、Cloudflare アカウントとレジストラへのアクセスを誰が持つか。
-2. **`onemc.world` / `shifutomo.com` / `pixelsia.net` の管理場所**: 同じ Cloudflare アカウントか、別アカウントか、Cloudflare 以外か。
-3. **レジストラの統合**: 今回のスコープに含めるか(Cloudflare Registrar へ寄せるか)。含めない場合も、更新期限だけは台帳に載せるか。
-4. **provider v5 へ上げてよいか**: Access / R2 の移行を含むため、別 PR で時間を取れるか。
-5. **Ingress まで生成するか**: `kigawa-net-k8s` の Ingress をこの YAML から生成するか、整合チェックだけにするか。
-6. **内部 DNS の将来**: Knot + 生成ファイルを続けるか、ExternalDNS / CoreDNS へ寄せるか(本案は現状維持)。
-7. **管理場所を `hardware/dns/` にするか**: 既存の `hardware/cloudflare/` に同居させるか。backend の state key を変えない前提では `hardware/cloudflare/` 同居も可。
+決定済み:
+
+- 対象は `kigawa.net` のみ。`onemc.world` / `shifutomo.com` / `pixelsia.net` は対象外(Phase 4)。
+- レジストラ統合・更新期限管理は今回のスコープ外。
+- 公開 DNS は既存の `hardware/cloudflare/` に置く(backend の state key を変えない)。
+
+1. **provider v5 へ上げてよいか**: Access / R2 の移行を含むため、別 PR で時間を取れるか。
+2. **Ingress まで生成するか**: `kigawa-net-k8s` の Ingress をこの YAML から生成するか、整合チェックだけにするか。
+3. **内部 DNS の将来**: Knot + 生成ファイルを続けるか、ExternalDNS / CoreDNS へ寄せるか(本案は現状維持)。
 
 ---
 
