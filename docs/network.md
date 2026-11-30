@@ -55,6 +55,22 @@
 4. `python3 scripts/check-ingress.py`（既定は `--context prod`）で、`ingress:` 宣言とクラスタの Ingress を突き合わせる。
 5. 内部 DNS の反映は k8s1/k8s2/k8s4 の `module.knot`。確認は `dig @192.168.1.103 <name>`（`10.0.0.53` は作業端末からは届かない）。
 
+#### CI が止まっているときの適用
+
+GitHub Actions が queued のまま進まない場合（2026-11-30 に発生）は、CI を待たずにローカルで適用できる。
+
+- 公開 DNS: `BWS_ACCESS_TOKEN=$(cat ~/.bws_token) ./hardware/run.sh cloudflare plan` → `apply`
+- 内部 DNS: k8s1/k8s2/k8s4 の `/var/lib/knot/*.zone` を更新し、`crictl exec <knot> knotc zone-reload`。内容は `git show origin/main:hardware/zones/<zone>.zone` と一致させる
+- 反映確認: `dig @192.168.1.103 <name>` と `dig @192.168.1.103 <zone> SOA`
+- 注意: この Knot コンテナでは `knotc zone-check` が `no configuration source available` で使えない。`zone-status` / `zone-reload` を使う
+
+#### GitHub Actions が queued のままのとき
+
+- `GET /repos/kigawa-net/infra/actions/permissions` が `enabled:false` なら、リポジトリの Actions が無効。organization の Actions ポリシー（`admin:org`）も確認する
+- queued run は API から cancel/delete できないことがある（cancel 409 / delete 403）。GitHub UI か GitHub Support で削除する
+- 危険な run を隔離するときは `Terraform` と `Cloudflare Apply` を `gh workflow disable` し、run を削除してから enable する
+- `main` は branch protection で force-push / 削除を禁止している。必要なときだけ一時解除する
+
 **重要: LANスイッチ(AT-x510-28GTX, `192.168.1.1`)のDNS中継設定**
 
 `192.168.1.0/24` LAN上の一般クライアント(ワークステーション等)は、DHCPで
