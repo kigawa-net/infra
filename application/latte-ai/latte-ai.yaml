@@ -22,7 +22,7 @@ spec:
         - name: latte-ai
           # Gemini(LLM) + Fish Audio(TTS) 対応。STT は依存が重いので入れていない。
           # yamllint disable-line rule:line-length
-          image: harbor.kigawa.net/latte-ai/latte-ai:feat-leak-1aee860a
+          image: harbor.kigawa.net/latte-ai/latte-ai:feat-q-717820ed
           imagePullPolicy: IfNotPresent
           command: ["uv", "run", "python", "-m", "latte_ai", "serve"]
           args:
