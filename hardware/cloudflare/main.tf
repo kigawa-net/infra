@@ -42,6 +42,20 @@ resource "cloudflare_zone_setting" "tls_1_3" {
   value      = "on"
 }
 
+# Cloudflare Web Analytics（RUM）。2024-10-16 から既存の site があるため、
+# 新規作成ではなく import して IaC 管理に取り込む。
+# auto_install が有効で、ブラウザからの HTML に beacon が自動で入る。
+import {
+  to = cloudflare_web_analytics_site.kigawa_net
+  id = "e9f30fd43ef4cc3d46050e34dad5c811/3c25d489b88c4cb4b9f149562d08efab"
+}
+
+resource "cloudflare_web_analytics_site" "kigawa_net" {
+  account_id   = var.account_id
+  zone_tag     = var.zone_id
+  auto_install = true
+}
+
 # --- DNS records (hardware/dns/records.yaml から読む) ---
 #
 # 値は定義ファイルが唯一の情報源。キーは YAML の id（同名・同 type の重複を避ける）。
