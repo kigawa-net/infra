@@ -132,7 +132,12 @@ locals {
     # いっぱい古い応答を返し続けてしまう。stop → キャッシュディレクトリの
     # 中身を削除 → start の順で確実にフラッシュする。
     "systemctl stop kresd@1.service",
-    "rm -rf /var/cache/knot-resolver/*",
+    # `rm -rf /var/cache/knot-resolver/*` をそのまま書くと、glob は SSH ユーザーの
+    # シェルが展開する。ディレクトリが root:knot-resolver 0700 のため展開できず、
+    # リテラルの `*` を消すだけで何も消えない(-f なのでエラーにもならない)。
+    # 実際、2026-11-30 のゾーン更新で古い応答がTTLいっぱい残った。root の bash で
+    # glob を展開させる。
+    "bash -c 'rm -rf /var/cache/knot-resolver/* /var/cache/knot-resolver/.[!.]*'",
     "systemctl start kresd@1.service",
     "rm -f /tmp/kresd.conf /tmp/knot-resolver-install.sh",
   ]
