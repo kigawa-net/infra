@@ -15,12 +15,13 @@ resource "keycloak_openid_client" "opencode" {
   web_origins         = [var.opencode_origin]
 }
 
-# code.kigawa.net (opencode-promptd) の oauth2-proxy 用パブリッククライアント(PKCE)。
+# baton.kigawa.net (Baton) の oauth2-proxy 用パブリッククライアント(PKCE)。
 # Cookie 暗号化キーは opencode と同じ BWS シークレットを再利用する(k8s 側で同じ Secret を参照)。
-resource "keycloak_openid_client" "code" {
+# 旧 code.kigawa.net 用のクライアント(code)はこのリソースに置き換える。
+resource "keycloak_openid_client" "baton" {
   realm_id  = var.keycloak_realm
-  client_id = "code"
-  name      = "OpenCode Prompt (code.kigawa.net)"
+  client_id = "baton"
+  name      = "Baton (baton.kigawa.net)"
   enabled   = true
 
   access_type                  = "PUBLIC"
@@ -28,8 +29,8 @@ resource "keycloak_openid_client" "code" {
   direct_access_grants_enabled = false
   pkce_code_challenge_method   = "S256"
 
-  valid_redirect_uris = ["${var.code_origin}/oauth2/callback"]
-  web_origins         = [var.code_origin]
+  valid_redirect_uris = ["${var.baton_origin}/oauth2/callback"]
+  web_origins         = [var.baton_origin]
 }
 
 # oauth2-proxy の Cookie 暗号化キー(32 文字)。k8s の BitwardenSecret(opencode/oauth2-proxy-bws.yaml)から参照する。
