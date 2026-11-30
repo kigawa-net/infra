@@ -70,7 +70,6 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
-      allow_overwrite: true
 
   # Cloudflare はプライベート IP(10.0.0.240)の A レコードを許可しないため、
   # el4s-realtime と同じく base(ionos、TCP 素通し)経由にする。Host の振り分けは HAProxy Ingress。
@@ -122,7 +121,6 @@ records:
       content: "web-base.kigawa.net"
       ttl: 1
       proxied: true
-      allow_overwrite: true
 
   - id: "el_6"
     zone: kigawa.net
@@ -132,7 +130,6 @@ records:
       content: "web-base.kigawa.net"
       ttl: 1
       proxied: true
-      allow_overwrite: true
 
   - id: "kizuna"
     zone: kigawa.net
@@ -187,7 +184,6 @@ records:
       content: "74.208.55.86"
       ttl: 1
       proxied: false
-      allow_overwrite: true
 
   - id: "mx"
     zone: kigawa.net

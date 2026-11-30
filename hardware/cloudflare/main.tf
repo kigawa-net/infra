@@ -18,15 +18,28 @@ provider "cloudflare" {
 # 廃止された規格で、現在のブラウザ・OS・TLSライブラリはほぼ1.2を要求する。
 # 1.0を受け入れていても相互運用上の利点は無く、セキュリティ上の負債だけ
 # が残るため desired state は1.2とする。
-resource "cloudflare_zone_settings_override" "kigawa_net" {
-  zone_id = var.zone_id
+resource "cloudflare_zone_setting" "ssl" {
+  zone_id    = var.zone_id
+  setting_id = "ssl"
+  value      = "full"
+}
 
-  settings {
-    ssl              = "full"
-    min_tls_version  = "1.2"
-    always_use_https = "on"
-    tls_1_3          = "on"
-  }
+resource "cloudflare_zone_setting" "min_tls_version" {
+  zone_id    = var.zone_id
+  setting_id = "min_tls_version"
+  value      = "1.2"
+}
+
+resource "cloudflare_zone_setting" "always_use_https" {
+  zone_id    = var.zone_id
+  setting_id = "always_use_https"
+  value      = "on"
+}
+
+resource "cloudflare_zone_setting" "tls_1_3" {
+  zone_id    = var.zone_id
+  setting_id = "tls_1_3"
+  value      = "on"
 }
 
 # --- DNS records (hardware/dns/records.yaml から読む) ---
@@ -41,7 +54,7 @@ locals {
   }
 }
 
-resource "cloudflare_record" "public" {
+resource "cloudflare_dns_record" "public" {
   for_each = local.public_records
 
   zone_id  = var.zone_id
@@ -52,7 +65,5 @@ resource "cloudflare_record" "public" {
   proxied  = try(each.value.proxied, false)
   priority = try(each.value.priority, null)
 
-  # 既存の手動レコードを取り込むためのフラグ。値の変更ではない。
-  allow_overwrite = try(each.value.allow_overwrite, false)
 }
 
