@@ -266,6 +266,14 @@ records:
       content: "google-site-verification=3lzpJLM259kL4oLJDOQOwBTX8p1oPaOzrTix8eM5JZM"
       ttl: 3600
 
+  - id: "ms_verification"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "TXT"
+      content: "\"MS=ms86859199\""
+      ttl: 1
+
   - id: "dkim"
     zone: kigawa.net
     name: "rs20240819._domainkey"
