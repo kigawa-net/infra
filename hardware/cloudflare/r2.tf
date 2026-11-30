@@ -1,19 +1,19 @@
 resource "cloudflare_r2_bucket" "kaft" {
   account_id = var.account_id
   name       = "kaft"
-  location   = "APAC"
+  location   = "apac"
 }
 
 resource "cloudflare_r2_bucket" "kaft_stg" {
   account_id = var.account_id
   name       = "kaft-stg"
-  location   = "APAC"
+  location   = "apac"
 }
 
 resource "cloudflare_r2_bucket" "kaft_dev" {
   account_id = var.account_id
   name       = "kaft-dev"
-  location   = "APAC"
+  location   = "apac"
 }
 
 # etcd の定期スナップショットの保存先 (issue #189)。クラスターの外に置く。
@@ -24,5 +24,5 @@ resource "cloudflare_r2_bucket" "kaft_dev" {
 resource "cloudflare_r2_bucket" "etcd_backup" {
   account_id = var.account_id
   name       = "etcd-backup"
-  location   = "APAC"
+  location   = "apac"
 }

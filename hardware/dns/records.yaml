@@ -1,0 +1,529 @@
+# kigawa.net の DNS レコード。公開 DNS の唯一の情報源。
+# public: Cloudflare に作るレコード。proxied は必須で明示する。
+# 生成/検証は scripts/gen-dns.py と CI が行う（設計書 docs/domain-management-design.md）。
+
+zones:
+  kigawa.net:
+    cloudflare:
+      zone_id: "ac52b110a9b655a56a9738d95bc28591"
+    internal:
+      enabled: true
+      soa_mname: ns.kigawa.net.
+      nameservers: [ns.kigawa.net.]
+      contact: contact.kigawa.net.
+      default_ttl: 86400
+
+  onemc.world:
+    internal:
+      enabled: true
+      soa_mname: ns.onemc.world.
+      nameservers: [ns.kigawa.net.]
+      contact: contact.kigawa.net.
+      default_ttl: 86400
+
+records:
+  - id: "base"
+    zone: kigawa.net
+    name: "base"
+    public:
+      type: "A"
+      content: "74.208.55.86"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  - id: "diver"
+    zone: kigawa.net
+    name: "diver"
+    public:
+      type: "A"
+      content: "74.208.55.86"
+      ttl: 1
+      proxied: false
+    ingress: true
+
+  - id: "ftb"
+    zone: kigawa.net
+    name: "ftb"
+    public:
+      type: "A"
+      content: "74.208.55.86"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  - id: "harbor"
+    zone: kigawa.net
+    name: "harbor"
+    public:
+      type: "A"
+      content: "74.208.55.86"
+      ttl: 1
+      proxied: false
+    ingress: true
+
+  - id: "k8s"
+    zone: kigawa.net
+    name: "k8s"
+    public:
+      type: "A"
+      content: "74.208.55.86"
+      ttl: 1
+      proxied: false
+    internal:
+      type: A
+      content: "10.0.0.100"
+    ingress: false
+
+  - id: "web_base"
+    zone: kigawa.net
+    name: "web-base"
+    public:
+      type: "A"
+      content: "74.208.55.86"
+      ttl: 1
+      proxied: true
+    ingress: false
+
+  - id: "latte_dev"
+    zone: kigawa.net
+    name: "latte-dev"
+    public:
+      type: "A"
+      content: "74.208.55.86"
+      ttl: 1
+      proxied: false
+    internal:
+      type: A
+      content: "192.168.1.242"
+    ingress: true
+
+  # Cloudflare はプライベート IP(10.0.0.240)の A レコードを許可しないため、
+  # el4s-realtime と同じく base(ionos、TCP 素通し)経由にする。Host の振り分けは HAProxy Ingress。
+  - id: "el4s"
+    zone: kigawa.net
+    name: "el4s"
+    public:
+      type: "CNAME"
+      content: "base.kigawa.net"
+      ttl: 1
+      proxied: false
+    ingress: true
+
+  - id: "el4s_realtime"
+    zone: kigawa.net
+    name: "el4s-realtime"
+    public:
+      type: "CNAME"
+      content: "base.kigawa.net"
+      ttl: 1
+      proxied: false
+    ingress: true
+
+  - id: "wildcard"
+    zone: kigawa.net
+    name: "*"
+    public:
+      type: "CNAME"
+      content: "web-base.kigawa.net"
+      ttl: 1
+      proxied: true
+    internal:
+      type: A
+      content: "10.0.0.240"
+
+  - id: "apex"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "CNAME"
+      content: "web-base.kigawa.net"
+      ttl: 1
+      proxied: true
+    internal:
+      type: A
+      content: "10.0.0.100"
+    ingress: true
+
+  # el-6（ドパ戦）のドメイン。2026-11-28 に el-6.kigawa.net から dopaikusa.kigawa.net へ変更した。
+  # 以前はワイルドカードだけで解決していたが、正規ホストと旧ホスト（アプリが 308 で転送する）を
+  # Terraform で明示する。Cloudflare 経由（ワイルドカードと同じ web-base）で、
+  # TLS は *.kigawa.net の証明書を使う。
+  - id: "dopaikusa"
+    zone: kigawa.net
+    name: "dopaikusa"
+    public:
+      type: "CNAME"
+      content: "web-base.kigawa.net"
+      ttl: 1
+      proxied: true
+    ingress: true
+
+  - id: "el_6"
+    zone: kigawa.net
+    name: "el-6"
+    public:
+      type: "CNAME"
+      content: "web-base.kigawa.net"
+      ttl: 1
+      proxied: true
+    ingress: true
+
+  - id: "kizuna"
+    zone: kigawa.net
+    name: "kizuna"
+    public:
+      type: "CNAME"
+      content: "base.kigawa.net"
+      ttl: 1
+      proxied: false
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+    ingress: false
+
+  - id: "codingcraft_test"
+    zone: kigawa.net
+    name: "codingcraft-test"
+    public:
+      type: "CNAME"
+      content: "base.kigawa.net"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  - id: "mc"
+    zone: kigawa.net
+    name: "mc"
+    public:
+      type: "CNAME"
+      content: "base.kigawa.net"
+      ttl: 1
+      proxied: false
+    internal:
+      type: A
+      content: "10.0.0.241"
+    ingress: false
+
+  - id: "nextcloud"
+    zone: kigawa.net
+    name: "nextcloud"
+    public:
+      type: "CNAME"
+      content: "base.kigawa.net"
+      ttl: 1
+      proxied: false
+    ingress: true
+
+  - id: "ssh"
+    zone: kigawa.net
+    name: "ssh"
+    public:
+      type: "CNAME"
+      content: "base.kigawa.net"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  - id: "codingcraft_dev"
+    zone: kigawa.net
+    name: "codingcraft-dev"
+    public:
+      type: "A"
+      content: "74.208.55.86"
+      ttl: 1
+      proxied: false
+    ingress: true
+
+  - id: "mx_route1"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "MX"
+      content: "route1.mx.cloudflare.net"
+      ttl: 1
+      priority: 63
+
+  - id: "mx_route2"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "MX"
+      content: "route2.mx.cloudflare.net"
+      ttl: 1
+      priority: 79
+
+  - id: "mx_route3"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "MX"
+      content: "route3.mx.cloudflare.net"
+      ttl: 1
+      priority: 36
+
+  - id: "atproto"
+    zone: kigawa.net
+    name: "_atproto"
+    public:
+      type: "TXT"
+      content: "\"did=did:plc:akaxu3viygesttyih7nevcgk\""
+      ttl: 1
+    ingress: false
+
+  - id: "discord"
+    zone: kigawa.net
+    name: "_discord"
+    public:
+      type: "TXT"
+      content: "\"dh=506b0be919d51deb7c082fbebe39aa62dad603fb\""
+      ttl: 1
+    ingress: false
+
+  - id: "dmarc"
+    zone: kigawa.net
+    name: "_dmarc"
+    public:
+      type: "TXT"
+      content: "v=DMARC1; p=quarantine; aspf=r; adkim=r"
+      ttl: 1
+    ingress: false
+
+  - id: "spf"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "TXT"
+      content: "v=spf1 a:www2160.sakura.ne.jp mx include:freee.co.jp include:amazonses.com include:_spf.mx.cloudflare.net ~all"
+      ttl: 1
+
+  - id: "google_site_verification"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "TXT"
+      content: "google-site-verification=3lzpJLM259kL4oLJDOQOwBTX8p1oPaOzrTix8eM5JZM"
+      ttl: 3600
+
+  - id: "ms_verification"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "TXT"
+      content: "\"MS=ms86859199\""
+      ttl: 1
+
+  - id: "dkim"
+    zone: kigawa.net
+    name: "rs20240819._domainkey"
+    public:
+      type: "TXT"
+      content: "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu99alb+1txhBtW+cQ3Cq12bPZMD1mZ5IDYgV/sh73cb+QV6l/WvXGuea0ew1woNvobLKByA6SCSliI4sibQ1V8Yh/A3zC/IOxccUu0hmd36BalMXbarKX9UZRMARcd1mrsmQ+4VLXyHj7RkDHgaiprHduobs6/qUZWgFkRjH1CCDbgc08Cd6sxc2APwlynJO/zNCdnQx+kNaMTz9I3Xtf2tU9xbZWJur2UcQfbSKs0Z3ZY+5pkRFpspMDCAWDQb/nZNaMd0ADaZVkMmqu0BxX7EBbjoUZ39I3uYZBIVuTw6+iuVzZ+sLhkpQOefcQ0CyZ3n4PThCx2YWE2OyZaQ4gQIDAQAB"
+      ttl: 1
+    ingress: false
+
+  - id: "bao_02"
+    zone: kigawa.net
+    name: "bao-02"
+    public:
+      type: "A"
+      content: "207.231.111.196"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  - id: "bao_03"
+    zone: kigawa.net
+    name: "bao-03"
+    public:
+      type: "A"
+      content: "143.203.220.195"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  # --- 内部 DNS のみ (公開 DNS には出さない) ---
+  - id: "ns"
+    zone: kigawa.net
+    name: "ns"
+    internal:
+      type: A
+      content: "10.0.0.103"
+
+  - id: "karmada"
+    zone: kigawa.net
+    name: "karmada"
+    internal:
+      type: A
+      content: "10.0.0.242"
+
+  - id: "mod_internal"
+    zone: kigawa.net
+    name: "mod"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "oyu_internal"
+    zone: kigawa.net
+    name: "oyu"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "lunail_internal"
+    zone: kigawa.net
+    name: "lunail"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "atm10_internal"
+    zone: kigawa.net
+    name: "atm10"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "one_internal"
+    zone: kigawa.net
+    name: "one"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  - id: "one_wildcard_internal"
+    zone: kigawa.net
+    name: "*.one"
+    internal:
+      type: CNAME
+      content: "mc.kigawa.net."
+
+  # Cloudflare Workers のカスタムドメイン。ワイルドカードだと LAN から 10.0.0.240 に直行して 404 になるため、Cloudflare の anycast IP を返す。TTL 300。
+  - id: "mivra_staging_1"
+    zone: kigawa.net
+    name: "mivra-staging"
+    internal:
+      type: A
+      content: "104.21.25.176"
+      ttl: 300
+
+  - id: "mivra_staging_2"
+    zone: kigawa.net
+    name: "mivra-staging"
+    internal:
+      type: A
+      content: "172.67.134.110"
+      ttl: 300
+
+  - id: "mivra_admin_staging_1"
+    zone: kigawa.net
+    name: "mivra-admin-staging"
+    internal:
+      type: A
+      content: "104.21.25.176"
+      ttl: 300
+
+  - id: "mivra_admin_staging_2"
+    zone: kigawa.net
+    name: "mivra-admin-staging"
+    internal:
+      type: A
+      content: "172.67.134.110"
+      ttl: 300
+
+  - id: "mivra_1"
+    zone: kigawa.net
+    name: "mivra"
+    internal:
+      type: A
+      content: "104.21.25.176"
+      ttl: 300
+
+  - id: "mivra_2"
+    zone: kigawa.net
+    name: "mivra"
+    internal:
+      type: A
+      content: "172.67.134.110"
+      ttl: 300
+
+  - id: "mivra_admin_1"
+    zone: kigawa.net
+    name: "mivra-admin"
+    internal:
+      type: A
+      content: "104.21.25.176"
+      ttl: 300
+
+  - id: "mivra_admin_2"
+    zone: kigawa.net
+    name: "mivra-admin"
+    internal:
+      type: A
+      content: "172.67.134.110"
+      ttl: 300
+
+  - id: "onemc_ns"
+    zone: onemc.world
+    name: "ns"
+    internal:
+      type: A
+      content: "10.0.0.103"
+
+  - id: "onemc_apex"
+    zone: onemc.world
+    name: "@"
+    internal:
+      type: A
+      content: "10.0.0.241"
+
+  - id: "onemc_mc"
+    zone: onemc.world
+    name: "mc"
+    internal:
+      type: A
+      content: "10.0.0.241"
+
+  - id: "onemc_build"
+    zone: onemc.world
+    name: "build"
+    internal:
+      type: CNAME
+      content: "mc.onemc.world."
+
+  # 未定義のサブドメインは mc-router へ。ホスト名ごとの振り分けは Service の mc-router.itzg.me/externalServerName で行う。
+  - id: "onemc_wildcard"
+    zone: onemc.world
+    name: "*"
+    internal:
+      type: A
+      content: "10.0.0.241"
+
+  - id: "onemc_api_karmada"
+    zone: onemc.world
+    name: "api.karmada"
+    internal:
+      type: A
+      content: "10.0.0.242"
+
+  - id: "onemc_etcd_inuyama"
+    zone: onemc.world
+    name: "etcd-inuyama.karmada"
+    internal:
+      type: A
+      content: "10.0.0.243"
+
+  - id: "onemc_etcd_soichiro"
+    zone: onemc.world
+    name: "etcd-soichiro.karmada"
+    internal:
+      type: A
+      content: "10.255.10.12"
+
+  - id: "onemc_etcd_ionos"
+    zone: onemc.world
+    name: "etcd-ionos.karmada"
+    internal:
+      type: A
+      content: "172.31.254.2"

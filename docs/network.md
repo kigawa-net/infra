@@ -45,6 +45,16 @@
     - 管理ゾーン: `kigawa.net`, `onemc.world`
     - ゾーンファイルは `hardware/zones/` 下で管理されています。
 
+#### DNS レコードの変更手順
+
+公開 DNS と内部 DNS は `hardware/dns/records.yaml` が唯一の情報源です。
+
+1. `hardware/dns/records.yaml` にレコードを足す。公開は `public:`、内部は `internal:`。明示レコードには `ingress: true|false` を書く（同じホストの Ingress の有無）。
+2. 内部 DNS を変えた場合: `python3 scripts/gen-dns.py`（SOA Serial は内容が変わったときだけ自動で上がる）。`python3 scripts/gen-dns.py --check` で一致を確認。
+3. `./hardware/run.sh cloudflare plan` で差分と `drift` を確認し、PR → マージ → apply。
+4. `python3 scripts/check-ingress.py`（既定は `--context prod`）で、`ingress:` 宣言とクラスタの Ingress を突き合わせる。
+5. 内部 DNS の反映は k8s1/k8s2/k8s4 の `module.knot`。確認は `dig @192.168.1.103 <name>`（`10.0.0.53` は作業端末からは届かない）。
+
 **重要: LANスイッチ(AT-x510-28GTX, `192.168.1.1`)のDNS中継設定**
 
 `192.168.1.0/24` LAN上の一般クライアント(ワークステーション等)は、DHCPで
