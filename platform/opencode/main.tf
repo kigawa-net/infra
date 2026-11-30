@@ -15,6 +15,23 @@ resource "keycloak_openid_client" "opencode" {
   web_origins         = [var.opencode_origin]
 }
 
+# code.kigawa.net (opencode-promptd) の oauth2-proxy 用パブリッククライアント(PKCE)。
+# Cookie 暗号化キーは opencode と同じ BWS シークレットを再利用する(k8s 側で同じ Secret を参照)。
+resource "keycloak_openid_client" "code" {
+  realm_id  = var.keycloak_realm
+  client_id = "code"
+  name      = "OpenCode Prompt (code.kigawa.net)"
+  enabled   = true
+
+  access_type                  = "PUBLIC"
+  standard_flow_enabled        = true
+  direct_access_grants_enabled = false
+  pkce_code_challenge_method   = "S256"
+
+  valid_redirect_uris = ["${var.code_origin}/oauth2/callback"]
+  web_origins         = [var.code_origin]
+}
+
 # oauth2-proxy の Cookie 暗号化キー(32 文字)。k8s の BitwardenSecret(opencode/oauth2-proxy-bws.yaml)から参照する。
 resource "random_password" "cookie_secret" {
   length  = 32
