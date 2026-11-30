@@ -5,7 +5,11 @@
 #   BWS_ACCESS_TOKEN=... scripts/inventory-dns.sh            # Markdown
 #   CLOUDFLARE_API_TOKEN=... scripts/inventory-dns.sh --tsv  # TSV
 #   scripts/inventory-dns.sh --zone kigawa.net                # ゾーンを絞る
+#   scripts/inventory-dns.sh --include-acme                   # ACME challenge も含める
 #   scripts/inventory-dns.sh > /tmp/inventory.md
+#
+# ACME(DNS-01)の _acme-challenge.* は既定で除外する(一時レコードで、
+# Terraform 管理の対象外。設計書 4.2 参照)。
 #
 # 認証:
 #   CLOUDFLARE_API_TOKEN があればそれを使う。無ければ BWS_ACCESS_TOKEN と
@@ -26,6 +30,7 @@ CF_API="${CF_API_BASE:-https://api.cloudflare.com/client/v4}"
 TOKEN_BWS_ID="2ca12501-85e3-4b5b-a4e7-b4a201031365" # hardware/cloudflare/variables.tf
 FORMAT="markdown"
 ZONE_FILTER=""
+INCLUDE_ACME=0
 
 usage() {
   sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -34,6 +39,7 @@ usage() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --tsv) FORMAT="tsv" ;;
+    --include-acme) INCLUDE_ACME=1 ;;
     --zone)
       ZONE_FILTER="${2:?--zone にはゾーン名を指定する}"
       shift
@@ -104,7 +110,9 @@ md_escape() {
 if [ "$FORMAT" = "markdown" ]; then
   printf '# Cloudflare ドメイン棚卸し\n\n'
   printf '生成: `scripts/inventory-dns.sh` (UTC %s)\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  printf '> レコード内容を含む。トークン・更新用パスワードは含まない。\n\n'
+  printf '> レコード内容を含む。トークン・更新用パスワードは含まない。\n'
+  printf '> 使用したトークンが見えるゾーンのみを対象とする（見えないゾーンの有無は別途確認する）。\n'
+  printf '> ACME(DNS-01)の `_acme-challenge.*` は既定で除外（`--include-acme` で含める）。\n\n'
   printf '## ゾーン一覧\n\n'
   printf '| zone | zone_id | status | paused | account |\n'
   printf '| --- | --- | --- | --- | --- |\n'
@@ -149,11 +157,18 @@ while IFS= read -r zone; do
   fi
 
   record_count=0
+  acme_skipped=0
   while IFS= read -r rec; do
     [ -n "$rec" ] || continue
-    record_count=$((record_count + 1))
     rname=$(jq -r '.name' <<<"$rec")
     rtype=$(jq -r '.type' <<<"$rec")
+
+    if [ "$INCLUDE_ACME" -eq 0 ] && [ "$rtype" = "TXT" ] && [[ "$rname" == _acme-challenge.* ]]; then
+      acme_skipped=$((acme_skipped + 1))
+      continue
+    fi
+
+    record_count=$((record_count + 1))
     rcontent=$(jq -r '.content' <<<"$rec")
     rproxied=$(jq -r '(.proxied // false) | tostring' <<<"$rec")
     rttl=$(jq -r '.ttl' <<<"$rec")
@@ -171,8 +186,15 @@ while IFS= read -r zone; do
   done <<<"$records"
 
   if [ "$FORMAT" = "markdown" ]; then
-    printf '\n合計: %d レコード\n\n' "$record_count"
+    printf '\n合計: %d レコード' "$record_count"
+    if [ "$acme_skipped" -gt 0 ]; then
+      printf '（ACME challenge %d 件を除外）' "$acme_skipped"
+    fi
+    printf '\n\n'
   else
     printf 'COUNT\t%s\t%d\n' "$zname" "$record_count"
+    if [ "$acme_skipped" -gt 0 ]; then
+      printf 'SKIPPED_ACME\t%s\t%d\n' "$zname" "$acme_skipped"
+    fi
   fi
 done <<<"$zones_json"

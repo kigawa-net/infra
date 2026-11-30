@@ -45,6 +45,8 @@
 
 Cloudflare の API トークンも、手元の `bws` 資格情報が失効しており(`invalid_client`)、現時点でゾーン一覧を機械的に取得できなかった。Phase 0 でトークンを整備して棚卸しする。
 
+2026-11-30 の初回棚卸し(`CLOUDFLARE_API_TOKEN` を使用)では、アカウント `kigawa` の `kigawa.net` だけが見えた。`onemc.world` / `shifutomo.com` / `pixelsia.net` はこのトークンのスコープ外か、別アカウントにある。結果は `docs/domain-inventory.md`(ACME の一時レコードは除外)。
+
 ### 2.3 ホスト追加の手順が分散している
 
 現在、新しいホストを公開するには最低でも次の 3 つを別々に行う。
@@ -371,7 +373,8 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 - `hardware/zones/kigawa.net.zone`, `hardware/zones/onemc.world.zone`
 - `hardware/modules/knot/main.tf`
 - `scripts/validate-zone-serial.sh`
-- `scripts/inventory-dns.sh`(Phase 0 の棚卸し。`--tsv` / `--zone` 対応)
+- `scripts/inventory-dns.sh`(Phase 0 の棚卸し。`--tsv` / `--zone` / `--include-acme` 対応)
+- `docs/domain-inventory.md`(2026-11-30 時点の `kigawa.net` の棚卸し結果)
 - `.github/workflows/terraform.yml`, `.github/workflows/cloudflare-apply.yml`
 - `docs/network.md`(内部 DNS)、`docs/ingress-routing.md`(公開経路)
 - `docs/istio-ingress-migration-design.md`(外部ドメインの未確定事項)
