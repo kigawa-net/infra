@@ -60,9 +60,34 @@ variable "network_name" {
 }
 
 variable "network_secret" {
-  description = "EasyTier のネットワーク Secret。Bitwarden から取得して渡す(Git に平文で置かない)。ノード上では 0600 の設定ファイルにだけ書く"
+  description = "EasyTier のネットワーク Secret。Bitwarden から取得して渡す(Git に平文で置かない)。ノード上では 0600 の設定ファイルにだけ書く。credential 認証のエッジでは null にし、代わりに credential_secret を渡す"
   type        = string
   sensitive   = true
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.network_secret == null || var.credential_secret == null
+    error_message = "network_secret と credential_secret は同時に指定できない。ハブは前者、credential 認証のエッジは後者だけを使う。"
+  }
+
+  validation {
+    condition     = !var.secure_mode_enabled || var.network_secret != null || var.credential_secret != null
+    error_message = "Secure Mode には network_secret(ハブ)か credential_secret(エッジ)のどちらかが必要。どちらも無い secure は全ピアが 'local private key is not set' で落ちる(#503)。"
+  }
+}
+
+variable "credential_secret" {
+  description = "credential 認証のエッジが使う credential の秘密鍵(base64)。bao-02 の `easytier-cli credential generate` で発行し、Bitwarden(easytier-credential-<ノード名>)から渡す。0600 の credential.env にだけ書き、unit の EnvironmentFile から ET_CREDENTIAL として読む。TOML には書かない(TOML 経路では公開鍵の導出が行われないため)"
+  type        = string
+  sensitive   = true
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.credential_secret == null || var.secure_mode_enabled
+    error_message = "credential_secret は secure_mode_enabled = true のときだけ渡す。非 secure のノードに置くと ET_CREDENTIAL のマージで勝手に credential モードになり overlay が分断される。"
+  }
 }
 
 variable "secure_mode_enabled" {
@@ -72,7 +97,7 @@ variable "secure_mode_enabled" {
 }
 
 variable "credential_file" {
-  description = "Secure Mode の管理ノードで発行 credential を永続化するファイル。未指定なら credential 発行状態を保存しない"
+  description = "Secure Mode の管理ノードで発行 credential を永続化するファイル。未指定なら credential 発行状態を保存しない。発行ノードは network_secret を持つハブでなければならない"
   type        = string
   default     = null
   nullable    = true
@@ -80,6 +105,11 @@ variable "credential_file" {
   validation {
     condition     = var.credential_file == null ? true : startswith(var.credential_file, "/") == true
     error_message = "credential_file は絶対パスで指定する。"
+  }
+
+  validation {
+    condition     = var.credential_file == null || var.network_secret != null
+    error_message = "credential_file は network_secret を持つハブ(発行ノード)でのみ指定する。エッジの認証情報と発行 DB を同じパスに置くと発行状態を壊す。"
   }
 }
 

@@ -15,9 +15,14 @@ locals {
 
     [network_identity]
     network_name = "${var.network_name}"
+%{if var.network_secret != null}
     network_secret = "${var.network_secret}"
+%{endif}
 %{if var.secure_mode_enabled}
 
+    # edge(credential 認証)の自分の認証は credential.env の ET_CREDENTIAL で行う。
+    # TOML に鍵を書かないのは、TOML 経路では公開鍵の導出(process_secure_mode_cfg)が
+    # 行われず、handshake が 'local public key is not set' で失敗するため。
     [secure_mode]
     enabled = true
 %{endif}
@@ -52,6 +57,8 @@ resource "null_resource" "easytier" {
     easytier_arch    = var.easytier_arch
     easytier_sha256  = var.easytier_sha256
     config           = sha256(local.config_toml)
+    # Hash だけを置く(Secret 自体は state に入れない。config と同じ方針)。
+    credential       = var.credential_secret != null ? sha256(var.credential_secret) : ""
     ufw_allow        = join(",", var.ufw_allow)
     overlay_firewall = tostring(var.overlay_firewall)
     overlay_allow    = join(",", var.overlay_allow)
@@ -75,10 +82,17 @@ resource "null_resource" "easytier" {
     destination = "/tmp/easytier.toml"
   }
 
+  # credential 認証の秘密鍵。Secret はプロセスの引数に出さず、ファイルにだけ書く(TOML と同じ方針)。
+  # secure 無効時は空のプレースホルダを置き、setup.sh 側で無視する。
+  provisioner "file" {
+    content     = var.credential_secret != null ? "ET_CREDENTIAL=${var.credential_secret}\n" : "# no credential\n"
+    destination = "/tmp/easytier-credential.env"
+  }
+
   provisioner "remote-exec" {
     inline = [
       # root で接続するノード(ionos)は sudo を使わず直接実行する(hardware/ionos と同じ)。root でなければ sudo -S。
-      "run() { env ET_VERSION='${var.easytier_version}' ET_ARCH='${var.easytier_arch}' ET_SHA256='${var.easytier_sha256}' ET_UFW_ALLOW='${join(" ", var.ufw_allow)}' ET_OVERLAY_CIDR='${local.overlay_cidr}' ET_OVERLAY_ALLOW='${join(" ", var.overlay_allow)}' bash /tmp/easytier-setup.sh; }; if [ \"$(id -u)\" -eq 0 ]; then run; else printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env ET_VERSION='${var.easytier_version}' ET_ARCH='${var.easytier_arch}' ET_SHA256='${var.easytier_sha256}' ET_UFW_ALLOW='${join(" ", var.ufw_allow)}' ET_OVERLAY_CIDR='${local.overlay_cidr}' ET_OVERLAY_ALLOW='${join(" ", var.overlay_allow)}' bash /tmp/easytier-setup.sh; fi; rc=$?; rm -f /tmp/easytier-setup.sh /tmp/easytier.toml; exit $rc",
+      "run() { env ET_VERSION='${var.easytier_version}' ET_ARCH='${var.easytier_arch}' ET_SHA256='${var.easytier_sha256}' ET_UFW_ALLOW='${join(" ", var.ufw_allow)}' ET_OVERLAY_CIDR='${local.overlay_cidr}' ET_OVERLAY_ALLOW='${join(" ", var.overlay_allow)}' bash /tmp/easytier-setup.sh; }; if [ \"$(id -u)\" -eq 0 ]; then run; else printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env ET_VERSION='${var.easytier_version}' ET_ARCH='${var.easytier_arch}' ET_SHA256='${var.easytier_sha256}' ET_UFW_ALLOW='${join(" ", var.ufw_allow)}' ET_OVERLAY_CIDR='${local.overlay_cidr}' ET_OVERLAY_ALLOW='${join(" ", var.overlay_allow)}' bash /tmp/easytier-setup.sh; fi; rc=$?; rm -f /tmp/easytier-setup.sh /tmp/easytier.toml /tmp/easytier-credential.env; exit $rc",
     ]
   }
 }
