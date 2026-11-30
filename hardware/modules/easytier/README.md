@@ -34,6 +34,7 @@ module "easytier" {
 - `secure_mode_enabled` を有効にすると Secure Mode のみ切り替える。EasyTier 2.6.0 以降が必要で、旧 peer と混在したまま個別適用しない。
 - ハブ(`network_secret` あり)とエッジ(`network_secret = null` + `credential_secret` あり)を区別する。両方の同時指定は validation で拒否し、secure かつ両方なし(旧 #503 の形)も拒否する。`credential_secret` は secure 無効時の指定も拒否する(置いただけで credential モードに反転し overlay が分断されるため)。
 - エッジの自分の認証は `/etc/easytier/credential.env` の `ET_CREDENTIAL` で行う(unit の `EnvironmentFile`、0600)。TOML の `[secure_mode]` に秘密鍵だけ書いても公開鍵の導出が行われず handshake が失敗するため、TOML には鍵を書かない。Secret はプロセスの引数・unit・state(ハッシュのみ)に出さない。
+- ハブの鍵生成も TOML だけでは行われない(`local private key is not set` で全接続が落ちる。#503 と同形)。`secure_mode_enabled = true` のとき setup.sh が unit に `Environment=ET_SECURE_MODE=true` を書き、起動時に `process_secure_mode_cfg` を通す。値は true/false のみ。
 - 発行管理ノードで `credential_file` を指定すると、短期 credential の発行状態を指定ファイルに永続化する。ファイルは `/etc/easytier` の 0700 ディレクトリ内に置く。`credential_file` は `network_secret` を持つハブでのみ指定可(エッジの認証情報と発行 DB の混同防止)。
 
 ## テスト
