@@ -18,20 +18,33 @@ provider "cloudflare" {
 # 廃止された規格で、現在のブラウザ・OS・TLSライブラリはほぼ1.2を要求する。
 # 1.0を受け入れていても相互運用上の利点は無く、セキュリティ上の負債だけ
 # が残るため desired state は1.2とする。
-resource "cloudflare_zone_settings_override" "kigawa_net" {
-  zone_id = var.zone_id
+resource "cloudflare_zone_setting" "ssl" {
+  zone_id    = var.zone_id
+  setting_id = "ssl"
+  value      = "full"
+}
 
-  settings {
-    ssl              = "full"
-    min_tls_version  = "1.2"
-    always_use_https = "on"
-    tls_1_3          = "on"
-  }
+resource "cloudflare_zone_setting" "min_tls_version" {
+  zone_id    = var.zone_id
+  setting_id = "min_tls_version"
+  value      = "1.2"
+}
+
+resource "cloudflare_zone_setting" "always_use_https" {
+  zone_id    = var.zone_id
+  setting_id = "always_use_https"
+  value      = "on"
+}
+
+resource "cloudflare_zone_setting" "tls_1_3" {
+  zone_id    = var.zone_id
+  setting_id = "tls_1_3"
+  value      = "on"
 }
 
 # --- A records ---
 
-resource "cloudflare_record" "base" {
+resource "cloudflare_dns_record" "base" {
   zone_id = var.zone_id
   name    = "base"
   type    = "A"
@@ -40,7 +53,7 @@ resource "cloudflare_record" "base" {
   proxied = false
 }
 
-resource "cloudflare_record" "diver" {
+resource "cloudflare_dns_record" "diver" {
   zone_id = var.zone_id
   name    = "diver"
   type    = "A"
@@ -49,7 +62,7 @@ resource "cloudflare_record" "diver" {
   proxied = false
 }
 
-resource "cloudflare_record" "ftb" {
+resource "cloudflare_dns_record" "ftb" {
   zone_id = var.zone_id
   name    = "ftb"
   type    = "A"
@@ -58,7 +71,7 @@ resource "cloudflare_record" "ftb" {
   proxied = false
 }
 
-resource "cloudflare_record" "harbor" {
+resource "cloudflare_dns_record" "harbor" {
   zone_id = var.zone_id
   name    = "harbor"
   type    = "A"
@@ -67,7 +80,7 @@ resource "cloudflare_record" "harbor" {
   proxied = false
 }
 
-resource "cloudflare_record" "k8s" {
+resource "cloudflare_dns_record" "k8s" {
   zone_id = var.zone_id
   name    = "k8s"
   type    = "A"
@@ -76,7 +89,7 @@ resource "cloudflare_record" "k8s" {
   proxied = false
 }
 
-resource "cloudflare_record" "web_base" {
+resource "cloudflare_dns_record" "web_base" {
   zone_id = var.zone_id
   name    = "web-base"
   type    = "A"
@@ -85,15 +98,13 @@ resource "cloudflare_record" "web_base" {
   proxied = true
 }
 
-resource "cloudflare_record" "latte_dev" {
+resource "cloudflare_dns_record" "latte_dev" {
   zone_id = var.zone_id
   name    = "latte-dev"
   type    = "A"
   content = "74.208.55.86"
   ttl     = 1
   proxied = false
-  # 手動で同じ名前のレコードがある場合、既存レコードをTerraformに取り込む。
-  allow_overwrite = true
 }
 
 
@@ -101,7 +112,7 @@ resource "cloudflare_record" "latte_dev" {
 
 # Cloudflare はプライベート IP(10.0.0.240)の A レコードを許可しないため、
 # el4s-realtime と同じく base(ionos、TCP 素通し)経由にする。Host の振り分けは HAProxy Ingress。
-resource "cloudflare_record" "el4s" {
+resource "cloudflare_dns_record" "el4s" {
   zone_id = var.zone_id
   name    = "el4s"
   type    = "CNAME"
@@ -110,7 +121,7 @@ resource "cloudflare_record" "el4s" {
   proxied = false
 }
 
-resource "cloudflare_record" "el4s_realtime" {
+resource "cloudflare_dns_record" "el4s_realtime" {
   zone_id = var.zone_id
   name    = "el4s-realtime"
   type    = "CNAME"
@@ -119,7 +130,7 @@ resource "cloudflare_record" "el4s_realtime" {
   proxied = false
 }
 
-resource "cloudflare_record" "wildcard" {
+resource "cloudflare_dns_record" "wildcard" {
   zone_id = var.zone_id
   name    = "*"
   type    = "CNAME"
@@ -128,7 +139,7 @@ resource "cloudflare_record" "wildcard" {
   proxied = true
 }
 
-resource "cloudflare_record" "apex" {
+resource "cloudflare_dns_record" "apex" {
   zone_id = var.zone_id
   name    = "kigawa.net"
   type    = "CNAME"
@@ -141,28 +152,25 @@ resource "cloudflare_record" "apex" {
 # 以前はワイルドカードだけで解決していたが、正規ホストと旧ホスト（アプリが 308 で転送する）を
 # Terraform で明示する。Cloudflare 経由（ワイルドカードと同じ web-base）で、
 # TLS は *.kigawa.net の証明書を使う。
-resource "cloudflare_record" "dopaikusa" {
+resource "cloudflare_dns_record" "dopaikusa" {
   zone_id = var.zone_id
   name    = "dopaikusa"
   type    = "CNAME"
   content = "web-base.kigawa.net"
   ttl     = 1
   proxied = true
-  # 同名レコードが手動で存在していても、内容が同じなので取り込む
-  allow_overwrite = true
 }
 
-resource "cloudflare_record" "el_6" {
+resource "cloudflare_dns_record" "el_6" {
   zone_id = var.zone_id
   name    = "el-6"
   type    = "CNAME"
   content = "web-base.kigawa.net"
   ttl     = 1
   proxied = true
-  allow_overwrite = true
 }
 
-resource "cloudflare_record" "kizuna" {
+resource "cloudflare_dns_record" "kizuna" {
   zone_id = var.zone_id
   name    = "kizuna"
   type    = "CNAME"
@@ -171,7 +179,7 @@ resource "cloudflare_record" "kizuna" {
   proxied = false
 }
 
-resource "cloudflare_record" "codingcraft_test" {
+resource "cloudflare_dns_record" "codingcraft_test" {
   zone_id = var.zone_id
   name    = "codingcraft-test"
   type    = "CNAME"
@@ -180,7 +188,7 @@ resource "cloudflare_record" "codingcraft_test" {
   proxied = false
 }
 
-resource "cloudflare_record" "mc" {
+resource "cloudflare_dns_record" "mc" {
   zone_id = var.zone_id
   name    = "mc"
   type    = "CNAME"
@@ -189,7 +197,7 @@ resource "cloudflare_record" "mc" {
   proxied = false
 }
 
-resource "cloudflare_record" "nextcloud" {
+resource "cloudflare_dns_record" "nextcloud" {
   zone_id = var.zone_id
   name    = "nextcloud"
   type    = "CNAME"
@@ -198,7 +206,7 @@ resource "cloudflare_record" "nextcloud" {
   proxied = false
 }
 
-resource "cloudflare_record" "ssh" {
+resource "cloudflare_dns_record" "ssh" {
   zone_id = var.zone_id
   name    = "ssh"
   type    = "CNAME"
@@ -207,7 +215,7 @@ resource "cloudflare_record" "ssh" {
   proxied = false
 }
 
-resource "cloudflare_record" "codingcraft_dev" {
+resource "cloudflare_dns_record" "codingcraft_dev" {
   zone_id = var.zone_id
   name    = "codingcraft-dev"
   type    = "A"
@@ -215,13 +223,11 @@ resource "cloudflare_record" "codingcraft_dev" {
   ttl     = 1
   proxied = false
   # 同名のレコードが、すでに手動で存在する(内容は同じ)。state に無いので、apply が「already exists」で失敗し続ける。
-  # 上書きして取り込む(内容は同じなので、実際の DNS は変わらない)。
-  allow_overwrite = true
 }
 
 # --- MX ---
 
-resource "cloudflare_record" "mx" {
+resource "cloudflare_dns_record" "mx" {
   zone_id  = var.zone_id
   name     = "kigawa.net"
   type     = "MX"
@@ -234,7 +240,7 @@ resource "cloudflare_record" "mx" {
 # --- here: certbot/acme.sh creates and deletes them dynamically,   ---
 # --- so managing them via Terraform would fight the ACME client.) ---
 
-resource "cloudflare_record" "atproto" {
+resource "cloudflare_dns_record" "atproto" {
   zone_id = var.zone_id
   name    = "_atproto"
   type    = "TXT"
@@ -242,7 +248,7 @@ resource "cloudflare_record" "atproto" {
   ttl     = 1
 }
 
-resource "cloudflare_record" "discord" {
+resource "cloudflare_dns_record" "discord" {
   zone_id = var.zone_id
   name    = "_discord"
   type    = "TXT"
@@ -250,7 +256,7 @@ resource "cloudflare_record" "discord" {
   ttl     = 1
 }
 
-resource "cloudflare_record" "dmarc" {
+resource "cloudflare_dns_record" "dmarc" {
   zone_id = var.zone_id
   name    = "_dmarc"
   type    = "TXT"
@@ -258,7 +264,7 @@ resource "cloudflare_record" "dmarc" {
   ttl     = 1
 }
 
-resource "cloudflare_record" "spf" {
+resource "cloudflare_dns_record" "spf" {
   zone_id = var.zone_id
   name    = "kigawa.net"
   type    = "TXT"
@@ -266,7 +272,7 @@ resource "cloudflare_record" "spf" {
   ttl     = 1
 }
 
-resource "cloudflare_record" "google_site_verification" {
+resource "cloudflare_dns_record" "google_site_verification" {
   zone_id = var.zone_id
   name    = "kigawa.net"
   type    = "TXT"
@@ -274,7 +280,7 @@ resource "cloudflare_record" "google_site_verification" {
   ttl     = 3600
 }
 
-resource "cloudflare_record" "dkim" {
+resource "cloudflare_dns_record" "dkim" {
   zone_id = var.zone_id
   name    = "rs20240819._domainkey"
   type    = "TXT"
@@ -302,7 +308,7 @@ resource "cloudflare_record" "dkim" {
 
 # --- OpenBao node A records ---
 
-resource "cloudflare_record" "bao_02" {
+resource "cloudflare_dns_record" "bao_02" {
   zone_id = var.zone_id
   name    = "bao-02"
   type    = "A"
@@ -311,7 +317,7 @@ resource "cloudflare_record" "bao_02" {
   proxied = false
 }
 
-resource "cloudflare_record" "bao_03" {
+resource "cloudflare_dns_record" "bao_03" {
   zone_id = var.zone_id
   name    = "bao-03"
   type    = "A"
