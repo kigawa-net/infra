@@ -91,7 +91,7 @@
         公開 DNS (Cloudflare)                  内部 DNS (Knot)
 ```
 
-- **公開**は Terraform が YAML を直接読む(生成物をコミットしない)。`for_each` のキーは `<zone>/<name>/<type>`。
+- **公開**は Terraform が YAML を直接読む(生成物をコミットしない)。`for_each` のキーは各レコードの `id`(同名・同 type の重複を避けるため)。
 - **内部**は Knot がテキストのゾーンファイルしか読めないため、同じ YAML から生成した `.zone` をコミットする。CI が「生成結果とコミット内容が一致すること」を検査する。
 - 定義ファイルの置き場所は `hardware/dns/` とし、既存の `hardware/cloudflare/` は当面そのまま(backend の state key を変えない)。
 
@@ -121,27 +121,32 @@ zones:
       default_ttl: 86400
 
 # レコード。public と internal の両方を書ける。片方だけなら省略する。
+# id は for_each のキー。同名・同 type のレコードが複数あっても一意にする。
 records:
   # ワイルドカード(公開は Cloudflare プロキシ、内部は HAProxy Ingress)
-  - zone: kigawa.net
+  - id: wildcard
+    zone: kigawa.net
     name: "*"
     public:   { type: CNAME, content: web-base.kigawa.net, proxied: true }
     internal: { type: A, content: 10.0.0.240 }
 
   # apex
-  - zone: kigawa.net
+  - id: apex
+    zone: kigawa.net
     name: "@"
     public: { type: CNAME, content: web-base.kigawa.net, proxied: true }
 
   # アプリ用ホスト。内部だけ別 IP に向ける例。
-  - zone: kigawa.net
+  - id: harbor
+    zone: kigawa.net
     name: harbor
     public:   { type: A, content: 74.208.55.86, proxied: false }
     internal: { type: A, content: 10.0.0.240 }
     ingress: true
 
   # MC は Cloudflare プロキシを通せない(TCP 25565)。DNS-only を明示する。
-  - zone: kigawa.net
+  - id: mc
+    zone: kigawa.net
     name: mc
     public:   { type: CNAME, content: base.kigawa.net, proxied: false }
     internal: { type: A, content: 10.0.0.241 }
@@ -174,14 +179,13 @@ locals {
 
   zone_ids = { for name, z in local.dns.zones : name => z.cloudflare.zone_id }
 
-  public_records = merge([
-    for r in local.dns.records : {
-      for k, v in { "${r.zone}/${r.name}/${r.public.type}" = merge(r.public, {
-        zone = r.zone
-        name = r.name
-      }) } : k => v
-    } if try(r.public, null) != null
-  ]...)
+  public_records = {
+    for r in local.dns.records : r.id => merge(r.public, {
+      zone = r.zone
+      name = r.name
+    })
+    if try(r.public, null) != null
+  }
 }
 
 resource "cloudflare_dns_record" "public" {
@@ -196,6 +200,8 @@ resource "cloudflare_dns_record" "public" {
   priority = try(each.value.priority, null)
 }
 ```
+
+現時点(Phase 2)は provider v4 の `cloudflare_record` で、同じ形を `zone_id = var.zone_id` として実装している。
 
 ポイント:
 
@@ -298,13 +304,16 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 - provider を v5 に上げ、`moved` / import で既存リソースを移す。ゾーン設定と Access も移行。
 - `zone_id` を `zones` map に変える(まだ 1 ゾーン)。
 - 合格条件: `terraform plan` が No changes。`cloudflare-apply.yml` の承認フローは維持。
+- **保留中** (PR #569)。次の 2 つがブロッカー。
+  - v5 の `cloudflare_zone_setting` が Zone Settings の権限を要求し、CI の Cloudflare トークンでは 403 になる。
+  - `cloudflare_zone_settings_override` は v5 に存在せず、`removed` でも state のデコードに失敗する。`terraform state rm` が一度必要。
 
 ### Phase 2: `kigawa.net` の公開レコードを YAML 化
 
 - `hardware/dns/records.yaml` を作り、`main.tf` の `cloudflare_record` を `for_each` に置き換える。
 - `moved` を 1 レコードずつ書く。値は変えない。
-- drift 検知を `cloudflare_dns_records` ベースに置き換え、`drift.tf` の `curl` を削除。
 - 合格条件: plan no-op。`dig` の回答が移行前後で一致。
+- **実装済み** (PR #570、28 レコード)。drift 検知の `cloudflare_dns_records` 化は provider v5 待ちのため、`drift.tf` は現状維持。
 
 ### Phase 3: 内部ゾーンの生成
 
