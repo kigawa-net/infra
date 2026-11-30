@@ -235,14 +235,32 @@ records:
       proxied: false
     ingress: true
 
-  - id: "mx"
+  - id: "mx_route1"
     zone: kigawa.net
     name: "kigawa.net"
     public:
       type: "MX"
-      content: "kigawa.sakura.ne.jp"
+      content: "route1.mx.cloudflare.net"
       ttl: 1
-      priority: 0
+      priority: 63
+
+  - id: "mx_route2"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "MX"
+      content: "route2.mx.cloudflare.net"
+      ttl: 1
+      priority: 79
+
+  - id: "mx_route3"
+    zone: kigawa.net
+    name: "kigawa.net"
+    public:
+      type: "MX"
+      content: "route3.mx.cloudflare.net"
+      ttl: 1
+      priority: 36
 
   - id: "atproto"
     zone: kigawa.net
@@ -276,7 +294,7 @@ records:
     name: "kigawa.net"
     public:
       type: "TXT"
-      content: "\"v=spf1 a:www2160.sakura.ne.jp mx include:freee.co.jp ~all\""
+      content: "v=spf1 a:www2160.sakura.ne.jp mx include:freee.co.jp include:amazonses.com include:_spf.mx.cloudflare.net ~all"
       ttl: 1
 
   - id: "google_site_verification"
