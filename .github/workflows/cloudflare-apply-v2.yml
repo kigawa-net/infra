@@ -4,10 +4,10 @@ name: Cloudflare Apply
 # 認証情報はすべて Bitwarden Secrets Manager(BWS)から取る:
 #   - R2 バックエンドのキー: hardware/run.sh が lib/bws-retry.sh の bws_get_value で取得
 #   - Cloudflare API トークン: main.tf の data "external" が bws_get_value で取得
-# 必要な GitHub Actions secret は BWS_ACCESS_TOKEN だけ(terraform.yml と同じ)。
+# 必要な GitHub Actions secret は BWS_ACCESS_TOKEN だけ(terraform-v2.yml と同じ)。
 #
-# terraform.yml との二重 apply を避けるため、terraform.yml は push 時に cloudflare を対象外にしている。
-# (PR の plan は terraform.yml のまま。apply はこの workflow だけが行う。)
+# terraform-v2.yml との二重 apply を避けるため、terraform-v2.yml は push 時に cloudflare を対象外にしている。
+# (PR の plan は terraform-v2.yml のまま。apply はこの workflow だけが行う。)
 #
 # push(main)の apply は、Environment `cloudflare-production` の Required reviewers で承認が必要。
 # Settings > Environments で `cloudflare-production` を作り、Required reviewers を設定すること。
@@ -18,7 +18,7 @@ on:
     branches: [main]
     paths:
       - 'hardware/cloudflare/**'
-      - '.github/workflows/cloudflare-apply.yml'
+      - '.github/workflows/cloudflare-apply-v2.yml'
   workflow_dispatch:
     inputs:
       command:
@@ -30,9 +30,9 @@ on:
           - plan
           - apply
 
-# R2 の state にはロックが無いので、terraform.yml と同じ group で直列化する(#414)。
+# R2 の state にはロックが無いので、terraform-v2.yml と同じ group で直列化する(#414)。
 concurrency:
-  group: terraform-apply
+  group: terraform-apply-v2
   cancel-in-progress: false
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           terraform_wrapper: false
       # version 固定 + checksum 検証(#190)
       - name: Install bws CLI
@@ -123,7 +123,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           terraform_wrapper: false
       - run: ./scripts/install-bws.sh
       - run: bws secret list > /dev/null
@@ -143,7 +143,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           terraform_wrapper: false
       - run: ./scripts/install-bws.sh
       - run: bws secret list > /dev/null

@@ -39,7 +39,7 @@ on:
 # 実行中の apply は、取り消さない(途中で止めると、ホストの設定が中途半端になる)。
 # PR の plan は、apply と別の group にし、同じ PR の古い plan だけを取り消す。
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('terraform-plan-{0}', github.ref) || 'terraform-apply' }}
+  group: ${{ github.event_name == 'pull_request' && format('terraform-plan-v2-{0}', github.ref) || 'terraform-apply-v2' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -156,7 +156,7 @@ jobs:
             ($gh | split(" ")) as $gh_list
             | map(. + {runner: "ubuntu-latest"})
           ')
-          # cloudflare の apply は cloudflare-apply.yml が行う(二重 apply を避ける)。
+          # cloudflare の apply は cloudflare-apply-v2.yml が行う(二重 apply を避ける)。
           # push では対象外にする。PR の plan と手動実行(workflow_dispatch)は従来どおり。
           if [ "${{ github.event_name }}" = "push" ]; then
             MODULES=$(echo "$MODULES" | jq -c 'map(select(.dir != "hardware" or .module != "cloudflare"))')
@@ -338,7 +338,7 @@ jobs:
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           # The default Node-based CLI wrapper isn't usable here — this self-hosted
           # runner (arc-runner-set-infra) doesn't have node on PATH, so `terraform`
           # would fail with "env: 'node': No such file or directory". Plan/apply

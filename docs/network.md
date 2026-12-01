@@ -184,7 +184,7 @@ ip route replace 10.0.0.0/24 nexthop via 192.168.1.200 weight 1
       journalctl -t kube-vip-health --since "-1h"
       ls /var/lib/kube-vip-health/   # kube-vip.yaml があれば退避中
       ```
-    - 自動適用: `hardware/modules/kube-vip` を変更して main にマージすると、GitHub Actions(`terraform.yml`)が利用元(k8s1・k8s2・k8s4)を 1 台ずつ apply します(`max-parallel: 1`、`fail-fast` なし)。
+    - 自動適用: `hardware/modules/kube-vip` を変更して main にマージすると、GitHub Actions(`terraform-v2.yml`)が利用元(k8s1・k8s2・k8s4)を 1 台ずつ apply します(`max-parallel: 1`、`fail-fast` なし)。
     - テスト: `bash hardware/modules/kube-vip/test-kube-vip-health.sh`(偽の curl / ip を使い、実機には触れません)。
 
 ### 4. 現行のゲートウェイと VPN

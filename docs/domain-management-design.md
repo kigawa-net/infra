@@ -23,7 +23,7 @@
 
 | 層 | 管理場所 | 範囲 | 反映方法 |
 | --- | --- | --- | --- |
-| 公開 DNS | `hardware/cloudflare/` | `kigawa.net` のみ | `cloudflare-apply.yml`(main push、承認後 apply) |
+| 公開 DNS | `hardware/cloudflare/` | `kigawa.net` のみ | `cloudflare-apply-v2.yml`(main push、承認後 apply) |
 | 内部 DNS | `hardware/zones/*.zone` | `kigawa.net`, `onemc.world` | k8s1/k8s2/k8s4 の `module "knot"` がファイル内容を配布 |
 | Ingress | `kigawa-net-k8s` | `*.kigawa.net` と一部の外部ドメイン | ArgoCD |
 | TLS | cert-manager(ワイルドカード `*.kigawa.net`) + 個別 Certificate | ドメインごとに異なる | cert-manager |
@@ -86,7 +86,7 @@
    Cloudflare の各ゾーン                      hardware/zones/*.zone
    (cloudflare_dns_record.public[...])       (SOA Serial を自動更新)
               │                                       │
-      cloudflare-apply.yml                  k8s1/k8s2/k8s4 の knot
+      cloudflare-apply-v2.yml                  k8s1/k8s2/k8s4 の knot
               │                                       │
         公開 DNS (Cloudflare)                  内部 DNS (Knot)
 ```
@@ -234,7 +234,7 @@ resource "cloudflare_dns_record" "public" {
 - `--check` は「生成結果がコミット済みの `.zone` と一致するか」だけを見る(書き込まない)。CI の必須チェックにする。
 - 既存の `scripts/validate-zone-serial.sh` は残す(生成スクリプトを迂回した手編集に対する二重の防波堤)。
 
-k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物のパスが同じため、CI の「変更された zone を参照するモジュールだけ apply」もそのまま動く(`.github/workflows/terraform.yml:115-140`)。
+k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物のパスが同じため、CI の「変更された zone を参照するモジュールだけ apply」もそのまま動く(`.github/workflows/terraform-v2.yml:115-140`)。
 
 ### 4.5 CI と差分検知
 
@@ -305,7 +305,7 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 
 - provider を v5 に上げ、`moved` / import で既存リソースを移す。ゾーン設定と Access も移行。
 - `zone_id` を `zones` map に変える(まだ 1 ゾーン)。
-- 合格条件: `terraform plan` が No changes。`cloudflare-apply.yml` の承認フローは維持。
+- 合格条件: `terraform plan` が No changes。`cloudflare-apply-v2.yml` の承認フローは維持。
 - **実装済み** (PR #572)。provider v5、`cloudflare_dns_record`、`cloudflare_zone_setting`(4 件 import)、Access の `zero_trust_*` に移行。
 - `cloudflare_zone_settings_override` は v5 に存在しないため、state から外してから apply した(4 imported / 0 added / 3 changed / 0 destroyed)。直後の plan は No changes。
 
@@ -380,7 +380,7 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 - `scripts/validate-zone-serial.sh`
 - `scripts/inventory-dns.sh`(Phase 0 の棚卸し。`--tsv` / `--zone` / `--include-acme` 対応)
 - `docs/domain-inventory.md`(2026-11-30 時点の `kigawa.net` の棚卸し結果)
-- `.github/workflows/terraform.yml`, `.github/workflows/cloudflare-apply.yml`
+- `.github/workflows/terraform-v2.yml`, `.github/workflows/cloudflare-apply-v2.yml`
 - `docs/network.md`(内部 DNS)、`docs/ingress-routing.md`(公開経路)
 - `docs/istio-ingress-migration-design.md`(外部ドメインの未確定事項)
 - issue #273(zone Serial)、#528(latte-dev の重複レコード)
