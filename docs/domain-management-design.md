@@ -23,7 +23,7 @@
 
 | 層 | 管理場所 | 範囲 | 反映方法 |
 | --- | --- | --- | --- |
-| 公開 DNS | `hardware/cloudflare/` | `kigawa.net` のみ | `cloudflare-apply.yml`(main push、承認後 apply) |
+| 公開 DNS | `hardware/cloudflare/` | `kigawa.net` のみ | `cloudflare-apply-v2.yml`(main push、承認後 apply) |
 | 内部 DNS | `hardware/zones/*.zone` | `kigawa.net`, `onemc.world` | k8s1/k8s2/k8s4 の `module "knot"` がファイル内容を配布 |
 | Ingress | `kigawa-net-k8s` | `*.kigawa.net` と一部の外部ドメイン | ArgoCD |
 | TLS | cert-manager(ワイルドカード `*.kigawa.net`) + 個別 Certificate | ドメインごとに異なる | cert-manager |
@@ -86,12 +86,12 @@
    Cloudflare の各ゾーン                      hardware/zones/*.zone
    (cloudflare_dns_record.public[...])       (SOA Serial を自動更新)
               │                                       │
-      cloudflare-apply.yml                  k8s1/k8s2/k8s4 の knot
+      cloudflare-apply-v2.yml                  k8s1/k8s2/k8s4 の knot
               │                                       │
         公開 DNS (Cloudflare)                  内部 DNS (Knot)
 ```
 
-- **公開**は Terraform が YAML を直接読む(生成物をコミットしない)。`for_each` のキーは `<zone>/<name>/<type>`。
+- **公開**は Terraform が YAML を直接読む(生成物をコミットしない)。`for_each` のキーは各レコードの `id`(同名・同 type の重複を避けるため)。
 - **内部**は Knot がテキストのゾーンファイルしか読めないため、同じ YAML から生成した `.zone` をコミットする。CI が「生成結果とコミット内容が一致すること」を検査する。
 - 定義ファイルの置き場所は `hardware/dns/` とし、既存の `hardware/cloudflare/` は当面そのまま(backend の state key を変えない)。
 
@@ -108,40 +108,47 @@ zones:
       account_id: e9f30fd43ef4cc3d46050e34dad5c811
     internal:
       enabled: true
-      primary_ns: ns.kigawa.net.
+      soa_mname: ns.kigawa.net.
+      nameservers: [ns.kigawa.net.]
       contact: contact.kigawa.net.
       default_ttl: 86400
   onemc.world:
     cloudflare:
-      zone_id: TBD          # Phase 0 で確定
+      zone_id: TBD          # 公開 DNS は対象外
     internal:
       enabled: true
-      primary_ns: ns.kigawa.net.
+      soa_mname: ns.onemc.world.
+      nameservers: [ns.kigawa.net.]
       contact: contact.kigawa.net.
       default_ttl: 86400
 
 # レコード。public と internal の両方を書ける。片方だけなら省略する。
+# id は for_each のキー。同名・同 type のレコードが複数あっても一意にする。
 records:
   # ワイルドカード(公開は Cloudflare プロキシ、内部は HAProxy Ingress)
-  - zone: kigawa.net
+  - id: wildcard
+    zone: kigawa.net
     name: "*"
     public:   { type: CNAME, content: web-base.kigawa.net, proxied: true }
     internal: { type: A, content: 10.0.0.240 }
 
   # apex
-  - zone: kigawa.net
+  - id: apex
+    zone: kigawa.net
     name: "@"
     public: { type: CNAME, content: web-base.kigawa.net, proxied: true }
 
   # アプリ用ホスト。内部だけ別 IP に向ける例。
-  - zone: kigawa.net
+  - id: harbor
+    zone: kigawa.net
     name: harbor
     public:   { type: A, content: 74.208.55.86, proxied: false }
     internal: { type: A, content: 10.0.0.240 }
     ingress: true
 
   # MC は Cloudflare プロキシを通せない(TCP 25565)。DNS-only を明示する。
-  - zone: kigawa.net
+  - id: mc
+    zone: kigawa.net
     name: mc
     public:   { type: CNAME, content: base.kigawa.net, proxied: false }
     internal: { type: A, content: 10.0.0.241 }
@@ -174,14 +181,13 @@ locals {
 
   zone_ids = { for name, z in local.dns.zones : name => z.cloudflare.zone_id }
 
-  public_records = merge([
-    for r in local.dns.records : {
-      for k, v in { "${r.zone}/${r.name}/${r.public.type}" = merge(r.public, {
-        zone = r.zone
-        name = r.name
-      }) } : k => v
-    } if try(r.public, null) != null
-  ]...)
+  public_records = {
+    for r in local.dns.records : r.id => merge(r.public, {
+      zone = r.zone
+      name = r.name
+    })
+    if try(r.public, null) != null
+  }
 }
 
 resource "cloudflare_dns_record" "public" {
@@ -196,6 +202,8 @@ resource "cloudflare_dns_record" "public" {
   priority = try(each.value.priority, null)
 }
 ```
+
+現時点(Phase 2)は provider v4 の `cloudflare_record` で、同じ形を `zone_id = var.zone_id` として実装している。
 
 ポイント:
 
@@ -216,7 +224,7 @@ resource "cloudflare_dns_record" "public" {
 
 ### 4.4 内部 DNS(生成スクリプト)
 
-`scripts/gen-dns.py`(Python 3、追加依存なし)が `hardware/dns/records.yaml` から `hardware/zones/<zone>.zone` を生成する。
+`scripts/gen-dns.py`(Python 3、PyYAML)が `hardware/dns/records.yaml` から `hardware/zones/<zone>.zone` を生成する。CI では `pip install pyyaml` してから実行する。
 
 - 出力は現行の書式(`$ORIGIN`, `$TTL`, SOA, NS, レコード)を保つ。
 - **SOA Serial の自動更新**:
@@ -226,7 +234,7 @@ resource "cloudflare_dns_record" "public" {
 - `--check` は「生成結果がコミット済みの `.zone` と一致するか」だけを見る(書き込まない)。CI の必須チェックにする。
 - 既存の `scripts/validate-zone-serial.sh` は残す(生成スクリプトを迂回した手編集に対する二重の防波堤)。
 
-k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物のパスが同じため、CI の「変更された zone を参照するモジュールだけ apply」もそのまま動く(`.github/workflows/terraform.yml:115-140`)。
+k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物のパスが同じため、CI の「変更された zone を参照するモジュールだけ apply」もそのまま動く(`.github/workflows/terraform-v2.yml:115-140`)。
 
 ### 4.5 CI と差分検知
 
@@ -297,20 +305,24 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 
 - provider を v5 に上げ、`moved` / import で既存リソースを移す。ゾーン設定と Access も移行。
 - `zone_id` を `zones` map に変える(まだ 1 ゾーン)。
-- 合格条件: `terraform plan` が No changes。`cloudflare-apply.yml` の承認フローは維持。
+- 合格条件: `terraform plan` が No changes。`cloudflare-apply-v2.yml` の承認フローは維持。
+- **実装済み** (PR #572)。provider v5、`cloudflare_dns_record`、`cloudflare_zone_setting`(4 件 import)、Access の `zero_trust_*` に移行。
+- `cloudflare_zone_settings_override` は v5 に存在しないため、state から外してから apply した(4 imported / 0 added / 3 changed / 0 destroyed)。直後の plan は No changes。
 
 ### Phase 2: `kigawa.net` の公開レコードを YAML 化
 
 - `hardware/dns/records.yaml` を作り、`main.tf` の `cloudflare_record` を `for_each` に置き換える。
 - `moved` を 1 レコードずつ書く。値は変えない。
-- drift 検知を `cloudflare_dns_records` ベースに置き換え、`drift.tf` の `curl` を削除。
 - 合格条件: plan no-op。`dig` の回答が移行前後で一致。
+- **実装済み** (PR #570、28 レコード)。drift 検知は #575 で全レコード化済み。
 
 ### Phase 3: 内部ゾーンの生成
 
 - `scripts/gen-dns.py` と `--check` を追加。`kigawa.net.zone` と `onemc.world.zone` を生成物に置き換える。
 - 最初の生成で Serial が上がるが、内容は同一であることを `diff` で確認する(コメント・順序の差だけ)。
 - 合格条件: `gen-dns.py --check` が green。k8s1/k8s2/k8s4 の apply 後、`dig +short k8s.kigawa.net @10.0.0.53` と `onemc.world` の代表レコードが期待値。
+- **実装済み** (この PR)。`records.yaml` の `internal` から生成。初回 Serial は `kigawa.net` 2026113004 / `onemc.world` 2026113000。レコード集合は旧ファイルと完全一致(23 / 10 件)を確認。
+- CI の `detect-modules` で `python3 scripts/gen-dns.py --check` を実行する。
 
 ### Phase 4: 他ドメインの追加(今回は対象外)
 
@@ -322,11 +334,12 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 - `ingress: true` のホストと k8s の Ingress を突き合わせる検査を追加。
 - ワイルドカード証明書の対象外ドメインの Certificate を一覧化。
 - 合格条件: 不一致 0 件(または意図的な除外を明示)。
+- **実装済み** (この PR)。`scripts/check-ingress.py` が `records.yaml` の `ingress:` 宣言と `kubectl get ingress -A -o json` を比較する。CI ではなく手動/クラスタ到達可能な環境で実行する。
 
 ### Phase 6: 運用ドキュメント
 
-- `docs/network.md` に「ホスト追加は `records.yaml` → 生成 → PR → apply → Ingress」の手順を追記。
-- ロールバック手順(直前のコミットに戻して apply)を明記。
+- `docs/network.md` に「DNS レコードの変更手順」を追記(この PR)。
+- ロールバックは、直前のコミットに戻して apply する(`git revert` → PR → apply)。
 
 ---
 
@@ -367,7 +380,7 @@ k8s1/k8s2/k8s4 の `locals { knot_zones = ... }` は変更しない。生成物�
 - `scripts/validate-zone-serial.sh`
 - `scripts/inventory-dns.sh`(Phase 0 の棚卸し。`--tsv` / `--zone` / `--include-acme` 対応)
 - `docs/domain-inventory.md`(2026-11-30 時点の `kigawa.net` の棚卸し結果)
-- `.github/workflows/terraform.yml`, `.github/workflows/cloudflare-apply.yml`
+- `.github/workflows/terraform-v2.yml`, `.github/workflows/cloudflare-apply-v2.yml`
 - `docs/network.md`(内部 DNS)、`docs/ingress-routing.md`(公開経路)
 - `docs/istio-ingress-migration-design.md`(外部ドメインの未確定事項)
 - issue #273(zone Serial)、#528(latte-dev の重複レコード)

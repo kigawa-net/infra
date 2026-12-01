@@ -136,7 +136,7 @@ issue は **フェーズごとの親 issue + 1 PR 1 テーマの子 issue** に�
 3. 管理者 OIDC(MFA)、ポリシー(`admin` / `backup` / `eso-<env>` / `ci-<repo>-<env>`)。
 4. Kubernetes Auth(クラスタごとにマウントを分ける: `auth/k8s-prod`, `auth/k8s-stg`, `auth/k8s-dev`)。マウント名ごとに別 Role → dev から prod の Policy に到達できない。
 5. GitHub Actions JWT Auth: `bound_claims` に **`repository` と `environment`(必要なら `ref`)を必ず固定**。`bound_audiences` も固定し、`sub` の glob は使わない。
-6. Terraform に使う管理者権限は、**手元の人間(OIDC)のみ**。CI(`terraform.yml`)には OpenBao の管理権限を与えない(全体設計 §5)。
+6. Terraform に使う管理者権限は、**手元の人間(OIDC)のみ**。CI(`terraform-v2.yml`)には OpenBao の管理権限を与えない(全体設計 §5)。
 7. 監視(§8)。
 
 ### Phase 3 — バックアップと復旧(§7)

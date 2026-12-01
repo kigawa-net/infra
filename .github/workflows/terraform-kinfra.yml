@@ -1,9 +1,9 @@
 name: Terraform (kinfra, experimental)
 
-# workflow_dispatch限定。既存の.github/workflows/terraform.ymlはそのまま維持し、
+# workflow_dispatch限定。既存の.github/workflows/terraform-v2.ymlはそのまま維持し、
 # こちらはkinfraベースの新しいCIパスを手動実行で検証するためのもの。
 # 実モジュールでplan/applyの結果が既存run.sh方式と一致することを確認したのち、
-# 別PRで既存terraform.ymlのpush/PRトリガーをこちらに切り替える。
+# 別PRで既存terraform-v2.ymlのpush/PRトリガーをこちらに切り替える。
 on:
   workflow_dispatch:
     inputs:

@@ -39,7 +39,7 @@ on:
 # 実行中の apply は、取り消さない(途中で止めると、ホストの設定が中途半端になる)。
 # PR の plan は、apply と別の group にし、同じ PR の古い plan だけを取り消す。
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('terraform-plan-{0}', github.ref) || 'terraform-apply' }}
+  group: ${{ github.event_name == 'pull_request' && format('terraform-plan-v2-{0}', github.ref) || 'terraform-apply-v2' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -60,6 +60,11 @@ jobs:
 
       - name: Install jq
         run: sudo apt-get update -q && sudo apt-get install -y -q jq
+
+      - name: zone 生成物の一致確認
+        run: |
+          python3 -m pip install --user --quiet pyyaml
+          python3 scripts/gen-dns.py --check
 
       - name: 変更されたモジュールを検出
         id: detect
@@ -88,7 +93,7 @@ jobs:
             # 1. サブディレクトリ (alice, k8s1, etc.)
             HARDWARE_SUB_MODULES=$(git diff --name-only $DIFF_SPEC -- hardware/ \
               | grep -v "$EXCLUDE_PATTERN" \
-              | grep '^hardware/[^/]\+/' | cut -d'/' -f2 | grep -vE '^(modules|zones)$' | sort -u \
+              | grep '^hardware/[^/]\+/' | cut -d'/' -f2 | grep -vE '^(modules|zones|dns)$' | sort -u \
               | xargs -I {} echo '{"dir": "hardware", "module": "{}"}')
 
             # hardware/modules/<name> が変更された場合、実際に
@@ -151,7 +156,7 @@ jobs:
             ($gh | split(" ")) as $gh_list
             | map(. + {runner: "ubuntu-latest"})
           ')
-          # cloudflare の apply は cloudflare-apply.yml が行う(二重 apply を避ける)。
+          # cloudflare の apply は cloudflare-apply-v2.yml が行う(二重 apply を避ける)。
           # push では対象外にする。PR の plan と手動実行(workflow_dispatch)は従来どおり。
           if [ "${{ github.event_name }}" = "push" ]; then
             MODULES=$(echo "$MODULES" | jq -c 'map(select(.dir != "hardware" or .module != "cloudflare"))')
@@ -227,7 +232,7 @@ jobs:
         id: easytier
         # 既定は無効。リポジトリ変数 CI_EASYTIER が 'true' のときだけ動く(2026-11-13 の障害のため。k8s4 の easytier_proxy_network を参照)。
         # 無効のとき(スキップ)は、次の WireGuard の手順が使われる。
-        if: matrix.runner == 'ubuntu-latest' && vars.CI_EASYTIER == 'true'
+        if: matrix.runner == 'ubuntu-latest' && vars.CI_EASYTIER == 'true' && vars.CI_IN_CLUSTER != 'true'
         continue-on-error: true
         env:
           BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
@@ -284,7 +289,7 @@ jobs:
           echo "10.0.0.103:22 / 10.0.0.120:22 にオーバーレイ経由で届きました"
 
       - name: EasyTier を止める (届かなかったとき。WireGuard にフォールバック)
-        if: matrix.runner == 'ubuntu-latest' && steps.easytier.outcome != 'success'
+        if: matrix.runner == 'ubuntu-latest' && steps.easytier.outcome != 'success' && vars.CI_IN_CLUSTER != 'true'
         run: sudo pkill easytier-core || true
 
       # k8s1/k8s2/k8s4はプライベートIP(10.0.0.0/24)のみでubuntu-latestから
@@ -295,7 +300,7 @@ jobs:
       # SSHするdata "external"を持っており、これもubuntu-latestからのトンネルが
       # 必要なため、ionosモジュールもこのステップの対象に含める。
       - name: WireGuardトンネルを張る (EasyTier で届かなかったときのフォールバック)
-        if: matrix.runner == 'ubuntu-latest' && steps.easytier.outcome != 'success'
+        if: matrix.runner == 'ubuntu-latest' && steps.easytier.outcome != 'success' && vars.CI_IN_CLUSTER != 'true'
         env:
           BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
         run: |
@@ -333,7 +338,7 @@ jobs:
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "~1.6"
+          terraform_version: "~> 1.13"
           # The default Node-based CLI wrapper isn't usable here — this self-hosted
           # runner (arc-runner-set-infra) doesn't have node on PATH, so `terraform`
           # would fail with "env: 'node': No such file or directory". Plan/apply
@@ -370,20 +375,29 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const output = fs.readFileSync('plan_output.txt', 'utf8');
-            const truncated = output.length > 60000
-              ? output.slice(0, 60000) + '\n\n...(出力が長いため省略)'
-              : output;
             const header = `### Terraform Plan \`${{ matrix.dir }}/${{ matrix.module }}\``;
-            // plan が失敗した場合は plan_output.txt に Error: が含まれるので、
-            // チェックも failure になる。ここでは先頭に明示して目立たせる。
-            const failed = /^.*\bError: /m.test(output);
-            const notice = failed
-              ? '> **この plan は失敗しました。下のログに原因があります。**\n\n'
-              : '';
-            // "diff" 言語指定にすると、+/-で始まる行がGitHub上で緑/赤にハイライトされる
-            // (planの出力する+/-/~がdiff表記とほぼ一致するため、素の```より読みやすくなる)。
-            const body = `${header}\n${notice}\`\`\`diff\n${truncated}\n\`\`\``;
+            let body;
+            if (!fs.existsSync('plan_output.txt')) {
+              // Terraform Init / WireGuard 準備などが失敗して Plan が実行されなかった場合。
+              // plan_output.txt が無いのに readFileSync すると ENOENT で二次エラーになり、
+              // 本当の失敗原因が隠れる(#320)。
+              const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+              body = `${header}\n\n> **この plan は実行されませんでした（前段のステップで失敗）。**\n> 原因は [workflow run](${runUrl}) のログを確認してください。`;
+            } else {
+              const output = fs.readFileSync('plan_output.txt', 'utf8');
+              const truncated = output.length > 60000
+                ? output.slice(0, 60000) + '\n\n...(出力が長いため省略)'
+                : output;
+              // plan が失敗した場合は plan_output.txt に Error: が含まれるので、
+              // チェックも failure になる。ここでは先頭に明示して目立たせる。
+              const failed = /^.*\bError: /m.test(output);
+              const notice = failed
+                ? '> **この plan は失敗しました。下のログに原因があります。**\n\n'
+                : '';
+              // "diff" 言語指定にすると、+/-で始まる行がGitHub上で緑/赤にハイライトされる
+              // (planの出力する+/-/~がdiff表記とほぼ一致するため、素の```より読みやすくなる)。
+              body = `${header}\n${notice}\`\`\`diff\n${truncated}\n\`\`\``;
+            }
 
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
@@ -479,9 +493,9 @@ jobs:
             printf '%s\n' "$BGP_SUDO_PASSWORD" | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$SSH_KEY_FILE" kigawa@"$K8S4_IP" 'sudo -S -p "" vtysh -c "show bgp summary"' 2>&1 || echo "vtysh command failed on k8s4"
             fi
       - name: WireGuardトンネルを閉じる (k8s1/k8s2/k8s4到達用)
-        if: always() && matrix.runner == 'ubuntu-latest'
+        if: always() && matrix.runner == 'ubuntu-latest' && vars.CI_IN_CLUSTER != 'true'
         run: sudo wg-quick down wg0 || true
 
       - name: EasyTier のオーバーレイから抜ける
-        if: always() && matrix.runner == 'ubuntu-latest'
+        if: always() && matrix.runner == 'ubuntu-latest' && vars.CI_IN_CLUSTER != 'true'
         run: sudo pkill easytier-core || true

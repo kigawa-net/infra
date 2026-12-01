@@ -109,12 +109,18 @@ locals {
 
     if [ ! -f /etc/kubernetes/admin.conf ]; then
       _kubeadm_ran=1
-      if [ -n "${var.join_token}" ]; then
+      # join 用の値はスクリプトに埋め込まない。埋め込むと plan のたびに kubeadm token
+      # が再発行されて script のハッシュが変わり、control_plane が毎回置換される
+      # (kubeadm の再実行。稼働中ノードでは join をスキップするが apt 等は再実行される)。
+      # 代わりに実行時の環境変数 JOIN_TOKEN / JOIN_CA_CERT_HASH / JOIN_CERTIFICATE_KEY
+      # で渡す(triggers のハッシュ対象外)。値は kubeadm token の既定 TTL(24h)の
+      # 使い捨てで、スクリプトファイルにも残らない。
+      if [ -n "$${JOIN_TOKEN:-}" ]; then
         kubeadm join ${var.k8s_endpoint}:6443 \
-          --token ${var.join_token} \
-          --discovery-token-ca-cert-hash ${var.join_ca_cert_hash} \
+          --token "$JOIN_TOKEN" \
+          --discovery-token-ca-cert-hash "$JOIN_CA_CERT_HASH" \
           --control-plane \
-          --certificate-key ${var.join_certificate_key}
+          --certificate-key "$JOIN_CERTIFICATE_KEY"
       else
         kubeadm init \
           --control-plane-endpoint ${var.k8s_endpoint}:6443 \
@@ -194,7 +200,9 @@ resource "null_resource" "control_plane" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/k8s-setup.sh && rm -f /tmp/k8s-setup.sh",
+      # join 用の値は triggers の対象外にするため、スクリプトではなく実行時環境変数で渡す。
+      # プロセス引数に一瞬出るが、kubeadm token 既定 TTL(24h)の使い捨て値で、ファイルには残らない。
+      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env JOIN_TOKEN='${var.join_token}' JOIN_CA_CERT_HASH='${var.join_ca_cert_hash}' JOIN_CERTIFICATE_KEY='${var.join_certificate_key}' bash /tmp/k8s-setup.sh && rm -f /tmp/k8s-setup.sh",
     ]
   }
 }

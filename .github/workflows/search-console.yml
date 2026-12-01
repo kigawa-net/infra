@@ -1,0 +1,37 @@
+name: Search Console Sitemap
+
+# Search Console に sitemap を送信する。
+# サービスアカウント gsc-sitemap@kigaawa-net.iam.gserviceaccount.com は
+# sc-domain:kigawa.net の siteOwner。鍵は BWS の google-search-console-sa-json。
+#
+# 送信は毎週 1 回と手動。sitemap 自体は Search Console が定期的に読み直すので、
+# サイトを追加したときだけ手動で実行すればよい。
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install bws CLI
+        run: ./scripts/install-bws.sh
+      - name: Submit sitemap
+        env:
+          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/lib/bws-retry.sh"
+          KEY=$(mktemp)
+          trap 'rm -f "$KEY"' EXIT
+          bws_get_value 2bb68f1b-e07d-4052-adf9-b51200a02970 > "$KEY"
+          node scripts/gsc-submit-sitemap.mjs \
+            --key "$KEY" \
+            --site "sc-domain:kigawa.net" \
+            --sitemap "https://dopaikusa.kigawa.net/sitemap.xml"

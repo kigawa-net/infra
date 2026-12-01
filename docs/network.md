@@ -45,6 +45,33 @@
     - 管理ゾーン: `kigawa.net`, `onemc.world`
     - ゾーンファイルは `hardware/zones/` 下で管理されています。
 
+#### DNS レコードの変更手順
+
+公開 DNS と内部 DNS は `hardware/dns/records.yaml` が唯一の情報源です。
+
+1. `hardware/dns/records.yaml` にレコードを足す。公開は `public:`、内部は `internal:`。明示レコードには `ingress: true|false` を書く（同じホストの Ingress の有無）。
+2. 内部 DNS を変えた場合: `python3 scripts/gen-dns.py`（SOA Serial は内容が変わったときだけ自動で上がる）。`python3 scripts/gen-dns.py --check` で一致を確認。
+3. `./hardware/run.sh cloudflare plan` で差分と `drift` を確認し、PR → マージ → apply。
+4. `python3 scripts/check-ingress.py`（既定は `--context prod`）で、`ingress:` 宣言とクラスタの Ingress を突き合わせる。
+5. 内部 DNS の反映は k8s1/k8s2/k8s4 の `module.knot`。確認は `dig @192.168.1.103 <name>`（`10.0.0.53` は作業端末からは届かない）。
+
+#### CI が止まっているときの適用
+
+GitHub Actions が queued のまま進まない場合（2026-11-30 に発生）は、CI を待たずにローカルで適用できる。
+
+- 公開 DNS: `BWS_ACCESS_TOKEN=$(cat ~/.bws_token) ./hardware/run.sh cloudflare plan` → `apply`
+- 内部 DNS: k8s1/k8s2/k8s4 の `/var/lib/knot/*.zone` を更新し、`crictl exec <knot> knotc zone-reload`。内容は `git show origin/main:hardware/zones/<zone>.zone` と一致させる
+- 反映確認: `dig @192.168.1.103 <name>` と `dig @192.168.1.103 <zone> SOA`
+- 注意: この Knot コンテナでは `knotc zone-check` が `no configuration source available` で使えない。`zone-status` / `zone-reload` を使う
+
+#### GitHub Actions が queued のままのとき
+
+- `GET /repos/kigawa-net/infra/actions/permissions` が `enabled:false` なら、リポジトリの Actions が無効。organization の Actions ポリシー（`admin:org`）も確認する
+- queued run は API から cancel/delete できないことがある（cancel 409 / delete 403）。GitHub UI か GitHub Support で削除する
+- 異常 queued run が concurrency group を塞いでいる場合は、**workflow ファイル名と concurrency group を変える**（2026-12-01 に `terraform-v2.yml` / `cloudflare-apply-v2.yml`、`terraform-apply-v2` で復旧）。新しい workflow ID になり、stuck run と別グループで動く
+- `Actions Healthcheck` を手動実行すると、Actions が動くかを最短で確認できる
+- `main` は branch protection で force-push / 削除を禁止している。必要なときだけ一時解除する
+
 **重要: LANスイッチ(AT-x510-28GTX, `192.168.1.1`)のDNS中継設定**
 
 `192.168.1.0/24` LAN上の一般クライアント(ワークステーション等)は、DHCPで
@@ -158,7 +185,7 @@ ip route replace 10.0.0.0/24 nexthop via 192.168.1.200 weight 1
       journalctl -t kube-vip-health --since "-1h"
       ls /var/lib/kube-vip-health/   # kube-vip.yaml があれば退避中
       ```
-    - 自動適用: `hardware/modules/kube-vip` を変更して main にマージすると、GitHub Actions(`terraform.yml`)が利用元(k8s1・k8s2・k8s4)を 1 台ずつ apply します(`max-parallel: 1`、`fail-fast` なし)。
+    - 自動適用: `hardware/modules/kube-vip` を変更して main にマージすると、GitHub Actions(`terraform-v2.yml`)が利用元(k8s1・k8s2・k8s4)を 1 台ずつ apply します(`max-parallel: 1`、`fail-fast` なし)。
     - テスト: `bash hardware/modules/kube-vip/test-kube-vip-health.sh`(偽の curl / ip を使い、実機には触れません)。
 
 ### 4. 現行のゲートウェイと VPN
