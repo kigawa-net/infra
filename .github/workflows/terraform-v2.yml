@@ -375,20 +375,29 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const output = fs.readFileSync('plan_output.txt', 'utf8');
-            const truncated = output.length > 60000
-              ? output.slice(0, 60000) + '\n\n...(出力が長いため省略)'
-              : output;
             const header = `### Terraform Plan \`${{ matrix.dir }}/${{ matrix.module }}\``;
-            // plan が失敗した場合は plan_output.txt に Error: が含まれるので、
-            // チェックも failure になる。ここでは先頭に明示して目立たせる。
-            const failed = /^.*\bError: /m.test(output);
-            const notice = failed
-              ? '> **この plan は失敗しました。下のログに原因があります。**\n\n'
-              : '';
-            // "diff" 言語指定にすると、+/-で始まる行がGitHub上で緑/赤にハイライトされる
-            // (planの出力する+/-/~がdiff表記とほぼ一致するため、素の```より読みやすくなる)。
-            const body = `${header}\n${notice}\`\`\`diff\n${truncated}\n\`\`\``;
+            let body;
+            if (!fs.existsSync('plan_output.txt')) {
+              // Terraform Init / WireGuard 準備などが失敗して Plan が実行されなかった場合。
+              // plan_output.txt が無いのに readFileSync すると ENOENT で二次エラーになり、
+              // 本当の失敗原因が隠れる(#320)。
+              const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+              body = `${header}\n\n> **この plan は実行されませんでした（前段のステップで失敗）。**\n> 原因は [workflow run](${runUrl}) のログを確認してください。`;
+            } else {
+              const output = fs.readFileSync('plan_output.txt', 'utf8');
+              const truncated = output.length > 60000
+                ? output.slice(0, 60000) + '\n\n...(出力が長いため省略)'
+                : output;
+              // plan が失敗した場合は plan_output.txt に Error: が含まれるので、
+              // チェックも failure になる。ここでは先頭に明示して目立たせる。
+              const failed = /^.*\bError: /m.test(output);
+              const notice = failed
+                ? '> **この plan は失敗しました。下のログに原因があります。**\n\n'
+                : '';
+              // "diff" 言語指定にすると、+/-で始まる行がGitHub上で緑/赤にハイライトされる
+              // (planの出力する+/-/~がdiff表記とほぼ一致するため、素の```より読みやすくなる)。
+              body = `${header}\n${notice}\`\`\`diff\n${truncated}\n\`\`\``;
+            }
 
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
