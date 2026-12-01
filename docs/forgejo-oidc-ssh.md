@@ -246,6 +246,24 @@ Host git-ssh.kigawa.net
   User git
 ```
 
+### 5.6 証明書の自動更新(git 実行時)
+
+`scripts/forgejo-ssh-wrapper.py` を `~/.local/bin/forgejo-ssh` に置き、git の SSH を
+ラッパー経由にする。
+
+```sh
+install -m 0755 scripts/forgejo-ssh-wrapper.py ~/.local/bin/forgejo-ssh
+git config --global core.sshCommand ~/.local/bin/forgejo-ssh
+```
+
+- git が SSH を呼ぶたびに、agent 内の `account@kigawa.net` の証明書の残り時間を見る。
+- 有効ならそのまま `ssh` を exec する(通常の git 操作は変わらない)。
+- 無い/期限切れなら `step ssh login --console --provisioner keycloak account@kigawa.net` を
+  自動で開始する。表示された Device Flow の URL をスマホで承認すると、そのまま git が続行する。
+- Forgejo 以外のホスト(`git@github.com` など)はそのまま `ssh` に渡す。
+- 環境変数: `FORGEJO_SSH_PRINCIPAL`(既定 `account@kigawa.net`)、
+  `FORGEJO_SSH_MIN_VALID`(既定 600 秒)、`FORGEJO_SSH_FORCE_RENEW=1`(テスト用)。
+
 ## 6. 動作確認
 
 ```sh
