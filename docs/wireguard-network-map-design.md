@@ -276,7 +276,7 @@ worker3 / worker5 (SSH)
 
 - 範囲は2台の/32 + tcp/22のみ。LAN全体(スイッチ管理画面やNAS等)には届かない。
 - 設定箇所は次の3か所で、必ず揃えること。
-  - `.github/workflows/terraform.yml` の AllowedIPs と `GITHUB_HOSTED_MODULES`
+  - `.github/workflows/terraform-v2.yml` の AllowedIPs と `GITHUB_HOSTED_MODULES`
   - `hardware/ionos/variables.tf` の `wireguard_peer_allowed_ips`
   - `hardware/k8s4/variables.tf` の `ci_ssh_forward_targets`(`hardware/k8s4/main.tf` の `ci_ssh_forward`、systemd `ci-ssh-forward.service`)
 - 確認(k8s4上): `sudo iptables -S CI-WG-SSH` / `sudo iptables -t nat -S POSTROUTING | grep 172.31.254.21`
