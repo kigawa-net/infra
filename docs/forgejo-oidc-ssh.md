@@ -109,6 +109,7 @@ export BWS_ACCESS_TOKEN=...   # platform/run.sh が backend と admin password �
 | Client ID | `step-ca` |
 | Access type | CONFIDENTIAL |
 | Standard flow | ON |
+| Device Authorization Grant | ON(`step ssh login --console` 用) |
 | Valid redirect URIs | `http://127.0.0.1:10000` |
 
 secret は output から取る:
@@ -205,7 +206,18 @@ step ssh login --provisioner keycloak account@kigawa.net
 ssh-add -L | grep CERT
 ```
 
-Forgejo 側で principal を登録する(初回だけ):
+ブラウザを開けない端末(SSH 先のサーバーなど)では Device Flow を使う:
+
+```sh
+step ssh login --console --provisioner keycloak account@kigawa.net
+```
+
+表示された `https://user.kigawa.net/realms/develop/device?user_code=...` を**別端末**の
+ブラウザで開いて承認する。Keycloak client の Device Authorization Grant は Terraform で
+有効にしてある(ブラウザの Standard Flow は `127.0.0.1:10000` のコールバックが要るため、
+ヘッドレスでは使えない)。
+
+Forgejo 側で principal を登録する(初回だけ。この環境では `account@kigawa.net` を登録済み):
 
 `https://git.kigawa.net/user/settings/keys` -> **Manage SSH Principals** -> `account@kigawa.net` を追加。
 
