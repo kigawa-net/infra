@@ -75,6 +75,24 @@ records:
       content: "10.0.0.100"
     ingress: false
 
+  # Forgejo の git over SSH と step-ca。内部 DNS のみ(Cloudflare には出さない)。
+  # VIP は MetalLB で明示指定している(platform リポジトリの ssh-service.yaml / stepca.yaml)。
+  - id: "git_ssh"
+    zone: kigawa.net
+    name: "git-ssh"
+    internal:
+      type: A
+      content: "10.0.0.63"
+    ingress: false
+
+  - id: "ca"
+    zone: kigawa.net
+    name: "ca"
+    internal:
+      type: A
+      content: "10.0.0.64"
+    ingress: false
+
   - id: "web_base"
     zone: kigawa.net
     name: "web-base"
