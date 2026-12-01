@@ -68,7 +68,8 @@ GitHub Actions が queued のまま進まない場合（2026-11-30 に発生）�
 
 - `GET /repos/kigawa-net/infra/actions/permissions` が `enabled:false` なら、リポジトリの Actions が無効。organization の Actions ポリシー（`admin:org`）も確認する
 - queued run は API から cancel/delete できないことがある（cancel 409 / delete 403）。GitHub UI か GitHub Support で削除する
-- 危険な run を隔離するときは `Terraform` と `Cloudflare Apply` を `gh workflow disable` し、run を削除してから enable する
+- 異常 queued run が concurrency group を塞いでいる場合は、**workflow ファイル名と concurrency group を変える**（2026-12-01 に `terraform-v2.yml` / `cloudflare-apply-v2.yml`、`terraform-apply-v2` で復旧）。新しい workflow ID になり、stuck run と別グループで動く
+- `Actions Healthcheck` を手動実行すると、Actions が動くかを最短で確認できる
 - `main` は branch protection で force-push / 削除を禁止している。必要なときだけ一時解除する
 
 **重要: LANスイッチ(AT-x510-28GTX, `192.168.1.1`)のDNS中継設定**
