@@ -1,0 +1,12 @@
+name: Actions Healthcheck
+
+# GitHub Actions が run を開始できるかを確認するための最小 workflow。
+# 外部 action を使わず、ubuntu-latest で echo するだけ。concurrency も無い。
+on:
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "actions-ok"
