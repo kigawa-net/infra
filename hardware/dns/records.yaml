@@ -322,6 +322,47 @@ records:
       ttl: 1
     ingress: false
 
+  # Amazon SES の DKIM (CNAME 3 件)
+  - id: "ses_dkim_1"
+    zone: kigawa.net
+    name: "s5k5vy6agbcruwpa66tzp2f4l2iryrwp._domainkey"
+    public:
+      type: "CNAME"
+      content: "s5k5vy6agbcruwpa66tzp2f4l2iryrwp.dkim.amazonses.com"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  - id: "ses_dkim_2"
+    zone: kigawa.net
+    name: "ucohvd5nrokcnmnpohxnahrjzi5srws5._domainkey"
+    public:
+      type: "CNAME"
+      content: "ucohvd5nrokcnmnpohxnahrjzi5srws5.dkim.amazonses.com"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  - id: "ses_dkim_3"
+    zone: kigawa.net
+    name: "ziqd6gcf6xdsss2jfiixcd67goegukxc._domainkey"
+    public:
+      type: "CNAME"
+      content: "ziqd6gcf6xdsss2jfiixcd67goegukxc.dkim.amazonses.com"
+      ttl: 1
+      proxied: false
+    ingress: false
+
+  # 手動で作られていた DKIM の TXT (2 つの character-string)
+  - id: "cf2024_dkim"
+    zone: kigawa.net
+    name: "cf2024-1._domainkey"
+    public:
+      type: "TXT"
+      content: "\"v=DKIM1; h=sha256; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiweykoi+o48IOGuP7GR3X0MOExCUDY/BCRHoWBnh3rChl7WhdyCxW3jgq1daEjPPqoi7sJvdg5hEQVsgVRQP4DcnQDVjGMbASQtrY4WmB1VebF+RPJB2ECPsEDTpeiI5ZyUAwJaVX7r6bznU67g7LvFq35yIo4sdlmtZGV+i0H4cpYH9+3JJ78k\" \"m4KXwaf9xUJCWF6nxeD+qG6Fyruw1Qlbds2r85U9dkNDVAS3gioCvELryh1TxKGiVTkg4wqHTyHfWsp7KD3WQHYJn0RyfJJu6YEmL77zonn7p2SRMvTMP3ZEXibnC9gz3nnhR6wcYL8Q7zXypKTMD58bTixDSJwIDAQAB\""
+      ttl: 1
+    ingress: false
+
   - id: "bao_02"
     zone: kigawa.net
     name: "bao-02"
