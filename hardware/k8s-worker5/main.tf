@@ -81,7 +81,8 @@ resource "null_resource" "worker_node" {
     content     = <<-SCRIPT
       #!/bin/bash
       set -eo pipefail
-      set -x
+      # set -x は使わない。kubeadm join の --token が /tmp/k8s-setup.log と
+      # Terraform の出力に残るため。
       export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
       exec > >(tee -a /tmp/k8s-setup.log)
       exec 2>&1
