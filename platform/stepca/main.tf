@@ -15,6 +15,8 @@ resource "keycloak_openid_client" "step_ca" {
   access_type = "CONFIDENTIAL"
 
   standard_flow_enabled        = true
+  # ブラウザを開けない環境用(RFC 8628)。`step ssh login --console` が使う。
+  oauth2_device_authorization_grant_enabled = true
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = false
