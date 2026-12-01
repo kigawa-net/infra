@@ -12,7 +12,7 @@ Forgejo の **Web ログインは既に Keycloak OIDC** だが、git クライ�
 
 ```
 開発者
-  step ssh login mail@kigawa.net
+  step ssh login account@kigawa.net
     └─ ブラウザ -> Keycloak(realm develop、MFA)
        -> step-ca が SSH user certificate を発行
           principals = [メールのローカル部, メールアドレス]
@@ -199,7 +199,7 @@ step ca bootstrap --ca-url https://ca.kigawa.net \
   --fingerprint <5.2 で控えた fingerprint>
 
 # 3) 証明書を取得して agent に入れる(--provisioner を明示)
-step ssh login --provisioner keycloak mail@kigawa.net
+step ssh login --provisioner keycloak account@kigawa.net
 
 # 4) 確認
 ssh-add -L | grep CERT
@@ -207,7 +207,10 @@ ssh-add -L | grep CERT
 
 Forgejo 側で principal を登録する(初回だけ):
 
-`https://git.kigawa.net/user/settings/keys` -> **Manage SSH Principals** -> `mail@kigawa.net` を追加。
+`https://git.kigawa.net/user/settings/keys` -> **Manage SSH Principals** -> `account@kigawa.net` を追加。
+
+この環境の Keycloak / Forgejo の email は **`account@kigawa.net`**(`mail@kigawa.net` ではない)。
+`step ssh login` に渡す email と、Forgejo に登録する principal を一致させる。
 
 - principal は Keycloak の email と **完全一致** させる。
 - Forgejo のメールが activated でないと追加に失敗する(`didn't match allowed principals`)。
@@ -257,6 +260,12 @@ kubectl --context prod -n platform-forgejo logs forgejo-0 --tail=100 | grep -i p
 | `Permission denied (publickey)` | agent に証明書が無い(`step ssh login` をやり直す)、または `SSH_AUTH_SOCK` が違う |
 | `Connection refused` / timeout | 内部 DNS が引けていない、WireGuard 外、VIP が .63 でない |
 | `step ssh login` で OIDC エラー | Keycloak の redirect URI、email claim、`--domain kigawa.net` を確認 |
+
+**手動で `step ssh certificate` を試すときの落とし穴**: provisioner(JWK)のパスワードは
+`--provisioner-password-file` に渡す。`--password-file` は **新しく作る秘密鍵** の暗号化
+パスワードで、agent に入れずに `ssh -i` で使うと署名できず
+`Permission denied (publickey)` になる(2026-12-02 の切り分け)。`step ssh login` は鍵を
+agent に入れるので、この問題は起きない。
 
 OIDC のトークンを確認する:
 
