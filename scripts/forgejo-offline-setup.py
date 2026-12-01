@@ -16,6 +16,7 @@ BASE = f"https://user.kigawa.net/realms/{REALM}"
 CLIENT_ID = "step-ca"
 SCOPE = "openid email offline_access"
 TOKEN_PATH = Path.home() / ".step" / "forgejo-offline-token"
+SECRET_PATH = Path.home() / ".step" / "forgejo-oidc-client-secret"
 ID_TOKEN_PATH = Path("/tmp/opencode/forgejo-id-token")
 
 
@@ -42,6 +43,9 @@ def post(path, data):
 
 def main():
     secret = client_secret()
+    TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
+    SECRET_PATH.write_text(secret)
+    os.chmod(SECRET_PATH, 0o600)
     status, device = post("/protocol/openid-connect/auth/device", {
         "client_id": CLIENT_ID,
         "client_secret": secret,
