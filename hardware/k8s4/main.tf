@@ -196,6 +196,11 @@ locals {
   SCRIPT
 }
 
+locals {
+  ci_secret_dir          = "/dev/shm/k8s4-ci-secrets"
+  ci_secret_stage_script = file("${path.module}/../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "ci_ssh_forward" {
   depends_on = [null_resource.ionos_wireguard]
 
@@ -213,6 +218,22 @@ resource "null_resource" "ci_ssh_forward" {
     host        = var.server_ip
     user        = var.ssh_user
     private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.ci_secret_stage_script
+    destination = "/tmp/k8s-ci-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.ci_secret_dir} bash /tmp/k8s-ci-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.ci_secret_dir}/sudo-pass"
   }
 
   provisioner "file" {
@@ -240,7 +261,7 @@ resource "null_resource" "ci_ssh_forward" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash -c 'install -m 755 /tmp/ci-ssh-forward.sh /usr/local/bin/ci-ssh-forward.sh && install -m 644 /tmp/ci-ssh-forward.service /etc/systemd/system/ci-ssh-forward.service && systemctl daemon-reload && systemctl enable ci-ssh-forward.service && systemctl restart ci-ssh-forward.service && rm -f /tmp/ci-ssh-forward.sh /tmp/ci-ssh-forward.service'",
+      "sudo -S env SECRET_STAGE_DIR=${local.ci_secret_dir} bash /tmp/k8s-ci-secret-stage.sh run -- bash -c 'install -m 755 /tmp/ci-ssh-forward.sh /usr/local/bin/ci-ssh-forward.sh && install -m 644 /tmp/ci-ssh-forward.service /etc/systemd/system/ci-ssh-forward.service && systemctl daemon-reload && systemctl enable ci-ssh-forward.service && systemctl restart ci-ssh-forward.service && rm -f /tmp/ci-ssh-forward.sh /tmp/ci-ssh-forward.service' < ${local.ci_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-ci-secret-stage.sh; exit $rc",
     ]
   }
 }
