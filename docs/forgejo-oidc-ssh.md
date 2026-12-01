@@ -1,7 +1,7 @@
 # Forgejo の git 認証を OIDC にする(SSH 証明書方式)
 
-2026-12-02 時点。ステータス: **実装準備済み**(step-ca のクラスタ適用は Keycloak client と
-Secret の作成後。MetalLB の VIP 衝突だけは先に修正して適用済み)。
+2026-12-02 時点。ステータス: **実装済み**。step-ca は ArgoCD 管理(`platform-stepca-app`)、
+git の証明書は offline refresh token でゼロタップ更新、MetalLB の DNS VIP 衝突も解消済み。
 関連: `docs/forgejo-design.md`、`docs/ingress-routing.md`、`docs/network.md`。
 
 ## 1. 目的と結論
@@ -40,10 +40,11 @@ CI には使えない。Keycloak の身元を直接使う SSH 証明書方式を
 | CA | `step-ca` 0.30.2、namespace `platform-stepca` |
 | CA の URL | `https://ca.kigawa.net`(内部 DNS -> MetalLB VIP `10.0.0.64:443`) |
 | CA の保存 | PVC 1Gi `rook-ceph-rbd`(`/home/step`)。暗号化された鍵と Badger DB |
-| OIDC | Keycloak realm `develop`、confidential client `step-ca`、redirect `http://127.0.0.1:10000` |
+| OIDC | Keycloak realm `develop`、confidential client `step-ca`、redirect `http://127.0.0.1:10000`、Device Grant 有効 |
+| 管理 | ArgoCD `platform-stepca-app`(platform リポジトリの `stepca/`)。Secret と PVC は別管理 |
 | SSH 公開鍵 | `ssh://git@git-ssh.kigawa.net`(内部 DNS -> MetalLB VIP `10.0.0.63:22`) |
 | Forgejo | `SSH_DOMAIN=git-ssh.kigawa.net`、`SSH_AUTHORIZED_PRINCIPALS_ALLOW=email`、`SSH_TRUSTED_USER_CA_KEYS=<step-ca の SSH user CA 公開鍵>` |
-| 証明書の寿命 | 16h(step-ca の既定)。SSH ユーザー証明書は renew できないので再ログインする |
+| 証明書の寿命 | 16h(step-ca の既定)。git 実行時に offline refresh token で自動更新する(§5.6) |
 
 **外部公開しない。** `ca.kigawa.net` と `git-ssh.kigawa.net` は内部 Knot DNS にだけ A レコードを
 置く。Cloudflare の `*.kigawa.net` ワイルドカード(Ingress 10.0.0.240)には載せない。
@@ -86,8 +87,15 @@ VM 側の対応関係:
 |---|---|
 | `hardware/dns/records.yaml` | `ca` と `git-ssh` の内部 A レコード(公開レコードは作らない) |
 | `hardware/zones/kigawa.net.zone` | `scripts/gen-dns.py` の生成物(自動更新) |
-| `platform/stepca/*` | 新規。Keycloak client `step-ca` の Terraform |
+| `platform/stepca/*` | 新規。Keycloak client `step-ca` の Terraform と step-ca のマニフェスト |
+| `scripts/forgejo-{ssh-wrapper,renew,offline-setup}.py` | git 実行時の自動更新 |
 | `docs/forgejo-oidc-ssh.md` | 本書 |
+
+`kigawa-net-k8s` リポジトリ:
+
+| ファイル | 変更 |
+|---|---|
+| `apps/platform-stepca-app.yml` | 新規。ArgoCD Application(project `platform`、path `stepca`) |
 
 ## 5. セットアップ手順
 
@@ -336,9 +344,9 @@ step oauth --oidc --bare --provider https://user.kigawa.net/realms/develop/.well
 (`*.kigawa.net` の DNS と衝突)。2026-12-02 に `10.0.0.63` へ固定して解消した
 (`forgejo-ssh` の EXTERNAL-IP が `10.0.0.63` になったことを確認済み)。
 
-恒久対策は MetalLB の pool を分割し、`.53` を除外すること。管理元は
+恒久対策として MetalLB の pool を分割し、`.53` を除外した。管理元は
 `kigawa01/k8s-system` の `metallb/`(ArgoCD Application `metallb-system`)。
-未実施。例:
+2026-12-02 に PR #1 でマージし、live の `main-pool` が以下の範囲になっていることを確認済み:
 
 ```yaml
 spec:
