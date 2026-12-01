@@ -246,23 +246,47 @@ Host git-ssh.kigawa.net
   User git
 ```
 
-### 5.6 証明書の自動更新(git 実行時)
+### 5.6 証明書の自動更新(ゼロタップ)
 
-`scripts/forgejo-ssh-wrapper.py` を `~/.local/bin/forgejo-ssh` に置き、git の SSH を
-ラッパー経由にする。
+初回だけ Device Flow で **offline refresh token** を取得し、以降は git の SSH 実行時に
+無言で証明書を更新する。refresh token が失効したときだけ Device Flow にフォールバックする。
 
 ```sh
 install -m 0755 scripts/forgejo-ssh-wrapper.py ~/.local/bin/forgejo-ssh
+install -m 0755 scripts/forgejo-renew.py ~/.local/bin/forgejo-renew
+install -m 0755 scripts/forgejo-offline-setup.py ~/.local/bin/forgejo-offline-setup
 git config --global core.sshCommand ~/.local/bin/forgejo-ssh
+
+# ~/.ssh/config に追加
+Host git-ssh.kigawa.net
+  User git
+  IdentityFile ~/.ssh/forgejo_step
+  CertificateFile ~/.ssh/forgejo_step-cert.pub
+  IdentitiesOnly yes
+
+# 初回だけ: offline token を取得(スマホで1回承認)
+~/.local/bin/forgejo-offline-setup
+
+# 初回の証明書を発行
+~/.local/bin/forgejo-renew
 ```
 
-- git が SSH を呼ぶたびに、agent 内の `account@kigawa.net` の証明書の残り時間を見る。
-- 有効ならそのまま `ssh` を exec する(通常の git 操作は変わらない)。
-- 無い/期限切れなら `step ssh login --console --provisioner keycloak account@kigawa.net` を
-  自動で開始する。表示された Device Flow の URL をスマホで承認すると、そのまま git が続行する。
+| ファイル | 内容 |
+|---|---|
+| `~/.step/forgejo-offline-token` | Keycloak の offline refresh token(0600) |
+| `~/.step/forgejo-oidc-client-secret` | client `step-ca` の secret(0600) |
+| `~/.ssh/forgejo_step{,-cert.pub}` | 更新される鍵と証明書 |
+
+- git が SSH を呼ぶたびに `forgejo-ssh` が cert の残り時間を見る。有効ならそのまま `ssh`。
+- 無い/10分以内に切れるなら `forgejo-renew` が refresh token → ID token →
+  `step ssh certificate --token` で無言更新する(鍵は `--no-password --insecure` で暗号化しない。0600)。
+- refresh token が無効(`invalid_grant`)なら `step ssh certificate --console` の Device Flow に
+  フォールバックする。
 - Forgejo 以外のホスト(`git@github.com` など)はそのまま `ssh` に渡す。
-- 環境変数: `FORGEJO_SSH_PRINCIPAL`(既定 `account@kigawa.net`)、
-  `FORGEJO_SSH_MIN_VALID`(既定 600 秒)、`FORGEJO_SSH_FORCE_RENEW=1`(テスト用)。
+- 環境変数: `FORGEJO_SSH_PRINCIPAL`、`FORGEJO_SSH_MIN_VALID`(600)、
+  `FORGEJO_SSH_FORCE_RENEW=1`(テスト用)。
+- offline token は長寿命。端末を失ったら Keycloak のオフラインセッションを削除し、
+  `~/.step/forgejo-offline-token` を消す。次回の git で Device Flow に戻る。
 
 ## 6. 動作確認
 
