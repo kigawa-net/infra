@@ -55,7 +55,10 @@ resource "null_resource" "cluster_route" {
     # 2026-10-04: systemctl start は、すでに active (exited) のユニットに対して何もしないため、
     # 古い状態のまま固まったユニットでは、経路が再適用されず、タイマーも止まっていた。
     # restart に直したので、既存のノードにも一度だけ再適用させる。
-    apply_version = "2"
+    # 2026-12-02: worker3 で state と実態が乖離していた(/usr/local/bin/cluster-route.sh と
+    # unit が無く、10.250.0.0/24 への経路も無かった。blackbox から bao-02/03 に届かず検知した)。
+    # terraform は「変更なし」と言うため、バージョンを上げて全ノードに再適用させる(冪等)。
+    apply_version = "3"
   }
 
   connection {
