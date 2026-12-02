@@ -1,0 +1,44 @@
+name: Terraform validation (no secrets)
+
+# 変更された .tf を、秘密を使わずに fmt / validate する。
+# PR の plan は production の credential とネットワークを使うため(#188)、
+# 基本的な壊れ方は、こちらの credential 不要の job で先に止める。
+on:
+  pull_request:
+    paths:
+      - 'hardware/**/*.tf'
+      - 'platform/**/*.tf'
+      - 'scripts/validate-changed-terraform.sh'
+      - '.github/workflows/terraform-validate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'hardware/**/*.tf'
+      - 'platform/**/*.tf'
+      - 'scripts/validate-changed-terraform.sh'
+      - '.github/workflows/terraform-validate.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: terraform-validate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "~> 1.13"
+          terraform_wrapper: false
+      - name: 変更された .tf の fmt / validate
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: bash scripts/validate-changed-terraform.sh
