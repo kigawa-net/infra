@@ -182,3 +182,9 @@ variable "sealed_alert_remind_seconds" {
     error_message = "sealed_alert_remind_seconds は 60 以上の整数。"
   }
 }
+
+variable "public_listener_enabled" {
+  description = "公開 IP の 8200 listener を出すか。既定 true(現行)。false にすると公開 listener が消えるが、OpenBao の再起動と Unseal を伴う"
+  type        = bool
+  default     = true
+}

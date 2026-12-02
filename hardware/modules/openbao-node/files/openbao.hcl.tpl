@@ -41,6 +41,7 @@ listener "tcp" {
   tls_min_version = "tls13"
 }
 
+%{ if public_listener_enabled ~}
 # 公開インターフェース用(外部からのブラウザアクセス)。
 listener "tcp" {
   address         = "${host}:8200"
@@ -48,6 +49,7 @@ listener "tcp" {
   tls_key_file    = "/etc/openbao/tls/tls.key"
   tls_min_version = "tls13"
 }
+%{ endif ~}
 
 # メトリクスは認証必須。Prometheus は、sys/metrics の read だけを持つ専用 token で scrape する。
 telemetry {
