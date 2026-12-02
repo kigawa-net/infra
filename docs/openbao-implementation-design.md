@@ -74,6 +74,7 @@ OpenBao の外側にある CA(公開 CA の Let's Encrypt)で発行する。Open
 
 **API の公開(Cloudflare Access / OAuth proxy)**: GitHub Actions(JWT Auth)や人間の CLI から、WireGuard の外で API に届かせるため、API(8200)は `kigawa.net` の名前で、Cloudflare Access または oauth2-proxy を前に置く方針。次の線は守る。
 - bao ノードの 8200/8201 は、引き続き **WireGuard 上だけ**で待ち受ける(ufw でも wg0 だけを許可)。公開側の入口は、別の経路(Cloudflare Tunnel など)にする。ノードの公開 IP に、8200 を開けない。
+  - **現状のずれ(2026-12-02)**: `openbao.hcl.tpl` は `${host}:8200` を、ufw は `8200/tcp on eth0` を許可しており、実際に外部から 8200 に到達できる。移行の入口を作ったあと、public listener と `eth0` の許可を削除する(作業窓で再起動 → Unseal)。詳細は `docs/openbao-phase2-auth-design.md` §0。
 - Access / proxy は、OpenBao の認証・認可(OIDC / JWT / Policy)の**代わりではなく、その手前の追加の層**として扱う。
 - 非ブラウザのクライアント(GitHub Actions、ESO)には、Access のサービストークンなどが必要になる。具体的な構成は、Phase 2(認証)の設計で決める。
 - 内部 TLS を OpenBao PKI Engine + cert-manager で出すのは **Phase 6**。bao ノード自身の証明書は対象外。
@@ -250,7 +251,7 @@ APT の自動更新時は `DPkg::Post-Invoke` で実行される needrestart が
 1. **第3拠点のホストと WireGuard 経路**(Phase 1 の着手条件)。
 2. **Object Lock 対応の S3 互換ストレージの選定**(R2 不可)。候補: AWS S3 / Backblaze B2 / Wasabi など。費用と、`bws` に置く資格情報の分離(etcd-backup の R2 トークンと別)。
 3. ~~OIDC プロバイダ~~ 確定: Google / Microsoft(復旧経路を兼ねる)+ Keycloak(K8s 上、日常利用のみ)。§5 参照。
-4. ~~外部 CA~~ 確定: Let's Encrypt + DNS-01(§2 TLS)。残り: API の公開経路(Cloudflare Access / Tunnel)の具体的な構成。DNS-01 のトークンは kigawa.net ゾーンの DNS 編集 + IP 制限(委任は将来)。
+4. ~~外部 CA~~ 確定: Let's Encrypt + DNS-01(§2 TLS)。API の公開経路は **案 A(Cloudflare Access + Tunnel)** を採用し、`docs/openbao-phase2-auth-design.md` に分離した。実装と public listener の削除は未実施。DNS-01 のトークンは kigawa.net ゾーンの DNS 編集 + IP 制限(委任は将来)。
 5. **Auto Unseal への移行判断**(§6 の手動 Unseal 運用負荷)。
 6. **バックアップ専用ホスト**(コストと置き場)。
 7. 既存 `bws`(Bitwarden Secrets)から OpenBao へ**何を移すか、何を移さないか**(§1 の循環禁止リスト)。
