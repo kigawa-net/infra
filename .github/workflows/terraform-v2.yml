@@ -63,7 +63,7 @@ jobs:
 
       - name: zone 生成物の一致確認
         run: |
-          python3 -m pip install --user --quiet pyyaml
+          python3 -m pip install --user --break-system-packages --quiet pyyaml
           python3 scripts/gen-dns.py --check
 
       - name: 変更されたモジュールを検出
@@ -73,7 +73,11 @@ jobs:
             MODULES='[{"dir": "${{ inputs.dir }}", "module": "${{ inputs.module }}"}]'
           else
             if [ "${{ github.event_name }}" = "pull_request" ]; then
-              DIFF_SPEC="origin/${{ github.base_ref }}...HEAD"
+              # act では github.base_ref が空のことがあるため、イベントから補い、最後は main にする
+              BASE_REF="${{ github.base_ref }}"
+              [ -n "$BASE_REF" ] || BASE_REF="${{ github.event.pull_request.base.ref }}"
+              [ -n "$BASE_REF" ] || BASE_REF=main
+              DIFF_SPEC="origin/${BASE_REF}...HEAD"
             else
               DIFF_SPEC="${{ github.event.before }} ${{ github.sha }}"
             fi
@@ -115,7 +119,7 @@ jobs:
                 HARDWARE_MODULE_CONSUMERS="${HARDWARE_MODULE_CONSUMERS}\n{\"dir\": \"hardware\", \"module\": \"$mod\"}"
               done
             done
-            HARDWARE_MODULE_CONSUMERS=$(echo -e "$HARDWARE_MODULE_CONSUMERS" | grep -v '^$' | sort -u)
+            HARDWARE_MODULE_CONSUMERS=$(echo -e "$HARDWARE_MODULE_CONSUMERS" | { grep -v '^$' || true; } | sort -u)
 
             # hardware/zones/<file> が変更された場合、実際に
             # file("${path.module}/../zones/<file>") を参照しているモジュールだけを
@@ -134,10 +138,10 @@ jobs:
                 HARDWARE_ZONE_CONSUMERS="${HARDWARE_ZONE_CONSUMERS}\n{\"dir\": \"hardware\", \"module\": \"$mod\"}"
               done
             done
-            HARDWARE_ZONE_CONSUMERS=$(echo -e "$HARDWARE_ZONE_CONSUMERS" | grep -v '^$' | sort -u)
+            HARDWARE_ZONE_CONSUMERS=$(echo -e "$HARDWARE_ZONE_CONSUMERS" | { grep -v '^$' || true; } | sort -u)
 
             MODULES=$(echo -e "${PLATFORM_MODULES}\n${HARDWARE_SUB_MODULES}\n${HARDWARE_MODULE_CONSUMERS}\n${HARDWARE_ZONE_CONSUMERS}" \
-              | grep -v '^$' | sort -u | jq -sc .)
+              | { grep -v '^$' || true; } | sort -u | jq -sc .)
           fi
 
           # k8s1/k8s2/k8s4/ionosはionosに登録した専用WireGuardピア経由で

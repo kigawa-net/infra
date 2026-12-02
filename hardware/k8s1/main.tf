@@ -1,3 +1,4 @@
+# CI verification marker: in-cluster runner (CI_IN_CLUSTER)
 data "external" "ssh_key" {
   program = ["bash", "-c", <<-EOT
     source "${path.module}/../../lib/bws-retry.sh"
