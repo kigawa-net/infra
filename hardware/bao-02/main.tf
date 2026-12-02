@@ -155,6 +155,11 @@ module "openbao_node" {
   wipe_data_on_failure = var.wipe_data_on_failure
 
   sealed_alert_webhook_url = length(data.external.sealed_alert_webhook) > 0 ? data.external.sealed_alert_webhook[0].result.value : ""
+
+  # 公開 IP の 8200 listener を外す(#469)。ufw で外部からは既に遮断済み。
+  # 再起動は openbao-auto-unseal.service が自動で unseal する。
+  # bao-03 は別 PR で、leader を最後に切り替える。
+  public_listener_enabled = false
 }
 
 # journald の上限(他のノードと同じく、/run の ramdisk 圧迫対策、k8s-system#259)

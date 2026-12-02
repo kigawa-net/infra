@@ -1,10 +1,10 @@
 # OpenBao 公開 listener 削除の作業手順
 
-2026-12-02、issue #469。`hardware/modules/openbao-node` の `public_listener_enabled`（既定 true）を、ノードごとに false にして公開 IP の listener を外す。**この手順は OpenBao の再起動と Unseal を伴う**。
+2026-12-02、issue #469。`hardware/modules/openbao-node` の `public_listener_enabled`（既定 true）を、ノードごとに false にして公開 IP の listener を外す。**この手順は OpenBao の再起動を伴う（通常は起動時の auto-unseal で自動復帰する）**。
 
 ## 前提
 
-- **Unseal 鍵保持者 3 名**（Shamir 5/3）が待機している。再起動後は 3 名が揃うまで API は 503。
+- **`openbao-auto-unseal.service` が有効で、`/etc/openbao/auto-unseal/keys.d` に鍵があること**（2026-11-27 から稼働）。再起動後は数十秒で自動 Unseal される。通常は鍵保持者の立ち会いは不要。鍵が無い・壊れている場合だけ、手動 Unseal（3 名）が必要。
 - bao-02 / bao-03 に SSH（root）でき、WireGuard / Overlay の経路が正常。
 - `ufw` の `8200/tcp on eth0` は削除済み（2026-12-02）。変更は `/etc/ufw/user.rules` に保存されており、再起動後も維持されることを確認済み。外部公開チェックが通っている。
 - 現在の leader を確認する。**leader を最後に**適用する。
@@ -46,6 +46,7 @@ bao status -format=json | jq '{sealed,initialized,ha_enabled,leader_address}'
 
 - `null_resource.openbao_node` の置換（1 to add / 1 to destroy）以外の差分が無いことを確認する。
 - plan ファイルは Secret を含み得る。共有・コミットせず、作業後に削除する。
+- CI の main apply を使う場合は、root の `module "openbao_node"` に `public_listener_enabled = false` を入れた PR を、**1 ノードずつ**マージする（bao-02 → bao-03）。PR の plan で `openbao_node` の置換だけを確認する。
 
 ### 3. bao-02 に適用
 
@@ -53,22 +54,24 @@ bao status -format=json | jq '{sealed,initialized,ha_enabled,leader_address}'
 ./hardware/run.sh bao-02 apply -input=false /tmp/bao-02-listener.tfplan
 ```
 
-適用後、ノードは Sealed になる。
+適用後、openbao が再起動する。`openbao-auto-unseal.service` が有効なら、数十秒で自動的に Unseal される。
 
-### 4. bao-02 を Unseal
-
-ノードに SSH し、**鍵をコマンドライン引数に出さない**。
+### 4. bao-02 の復帰確認（自動 Unseal。失敗したときだけ手動）
 
 ```bash
 export BAO_ADDR=https://127.0.0.1:8200 BAO_TLS_SERVER_NAME=bao-02.kigawa.net
-bao status   # sealed: true を確認
+bao status   # sealed: false になるまで待つ
+journalctl -u openbao-auto-unseal --since "-5 min" --no-pager | tail
+```
+
+`sealed: false` になったら完了。Sealed のままなら、鍵保持者 3 名で手動 Unseal する（**鍵をコマンドライン引数に出さない**）。
+
+```bash
 # 保管者 3 名が、それぞれ次を実行（キーは画面に出さない）
 read -rsp 'unseal key: ' K; echo
 printf '%s\n' "$K" | bao operator unseal
 unset K
 ```
-
-`bao status` が `sealed: false` になったら完了。
 
 ### 5. bao-02 の確認
 
