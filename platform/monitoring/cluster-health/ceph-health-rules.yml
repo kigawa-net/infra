@@ -1,0 +1,55 @@
+---
+# Rook/Ceph の健全性監視。指標は ceph mgr の prometheus モジュール(rook-ceph-mgr の :9283)。
+# 手動リブート等の短時間の変動で鳴り続けないよう、for を長めに取る。
+# 調査: `kubectl -n kigawa-system-rook-ceph exec deploy/rook-ceph-tools -- ceph -s` と `ceph health detail`。
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ceph-health-rules
+  namespace: prometheus
+  labels:
+    release: prometheus-helm
+spec:
+  groups:
+    - name: ceph-health
+      interval: 1m
+      rules:
+        # HEALTH_ERR (2)。HEALTH_WARN (1) は日常的に出るので対象にしない。
+        - alert: CephHealthError
+          expr: ceph_health_status >= 2
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Ceph が HEALTH_ERR です"
+            description: "ceph_health_status={{ $value }} (2=HEALTH_ERR)。`kubectl -n kigawa-system-rook-ceph exec deploy/rook-ceph-tools -- ceph health detail` で原因を確認してください。"
+
+        # レプリカ不足の PG が残っている。size=2 の pool では 1 コピーしか無い状態。
+        - alert: CephPGUndersized
+          expr: ceph_pg_undersized > 0
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Ceph の PG が 15 分以上 undersized です ({{ $value }} PGs)"
+            description: "レプリカが不足している PG があります。OSD の down/out、`ceph osd tree`、`ceph pg dump_stuck undersized` を確認してください。追加の OSD 障害でデータ損失になり得ます。"
+
+        # degraded が長時間続く。バックフィルが詰まっている可能性。
+        - alert: CephPGDegraded
+          expr: ceph_pg_degraded > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ceph の PG が 30 分以上 degraded です ({{ $value }} PGs)"
+            description: "`ceph -s` の recovery と `ceph osd df` の空き、`ceph pg dump_stuck degraded` を確認してください。容量不足 (nearfull) でバックフィルが止まっていないかも見てください。"
+
+        # OSD が down のまま。短い再起動は for で吸収する。
+        - alert: CephOSDDown
+          expr: ceph_osd_up == 0
+          for: 20m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ceph の OSD が 20 分以上 down です: {{ $labels.ceph_daemon }}"
+            description: "`kubectl -n kigawa-system-rook-ceph get pods | grep osd` と `ceph osd tree` を確認してください。ノードごと落ちている場合は mon の quorum も確認してください。"
