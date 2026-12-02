@@ -83,6 +83,7 @@ OpenBao の外側にある CA(公開 CA の Let's Encrypt)で発行する。Open
 - 既存の `modules/wireguard` / `ionos` ハブ構成(`docs/wireguard-network-map-design.md`)に **bao 用のピアとアドレスを追加**する。bao-01(Inuyama)・bao-02(IONOS)は既存網に載せられる。
 - **bao-03 は host-hye1(`143.203.220.195`、Debian 13、2 vCPU / 1.9GB)に決定**(2026-10-28、#359 で WireGuard `172.31.254.31/32` を適用済み)。bao-02(ServerCheap、`172.31.254.30`)・bao-03 とも、ハブ(ionos)の WireGuard に `/32` で参加している。bao-01(K8s 上)は、K8s のノード経由の `10.0.0.x` の VIP で届く。
 - **実測の RTT(bao-03 から、2026-10-28)**: ハブ 42.7ms、bao-02(ハブ経由)53.6ms、Inuyama 約 197ms。bao-02 → Inuyama は約 167ms。
+- **2026-12-02 の再測**: bao-02 → bao-03(Overlay)は 20 パケットで 0% loss・avg 30.4ms、bao-03 → bao-02 は 0% loss・avg 36.6ms。bao-02 / bao-03 → bao-01(`10.0.0.245:8200`、TCP connect。ICMP は GRE 経由で応答しない)は 20/20 成功で、中央値 170.8ms / 195.6ms、最大 183.3ms / 216.4ms。Raft の `heartbeat_timeout` 既定 1s に対して十分小さい。ただし 1 週間の連続計測(§9)は未実施。
 - 重要: 既存の WireGuard 設計メモの注意(同一 `AllowedIPs` を複数ピアに割り当てない、issue #121)に従う。bao 用 /32 だけを個別ピアに割り当てる。
 - Phase 1 の合格条件に **拠点間 RTT / loss の実測**(全体設計 §3 の要求)を入れる。目安: Raft の `heartbeat_timeout` 既定値(1s)に対し、RTT p99 が十分小さいこと(下記 §9)。
 
