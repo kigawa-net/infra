@@ -48,11 +48,23 @@ locals {
 
 output "rendered" {
   value = templatefile("$tpl", {
-    fqdn       = local.self_fqdn
-    node_id    = "bao-02"
-    wg_address = "192.0.2.1"
-    host       = "192.0.2.9"
+    fqdn                    = local.self_fqdn
+    node_id                 = "bao-02"
+    wg_address              = "192.0.2.1"
+    host                    = "192.0.2.9"
+    public_listener_enabled = true
     # modules/openbao-node/main.tf の retry_peers と同じ絞り込み(fqdn で自分を除く)
+    peers = [for p in local.all_peers : p if p.fqdn != local.self_fqdn]
+  })
+}
+
+output "rendered_no_public" {
+  value = templatefile("$tpl", {
+    fqdn                    = local.self_fqdn
+    node_id                 = "bao-02"
+    wg_address              = "192.0.2.1"
+    host                    = "192.0.2.9"
+    public_listener_enabled = false
     peers = [for p in local.all_peers : p if p.fqdn != local.self_fqdn]
   })
 }
@@ -82,6 +94,13 @@ check "loopback の listener がある" 1 "$(grep -c 'address *= *"127.0.0.1:820
 check "tls_min_version は全 listener で tls13" 3 "$(grep -c 'tls_min_version *= *"tls13"' "$conf")"
 check "公開 IF / 全アドレスに bind しない" 0 "$(grep -c '0\.0\.0\.0\|address *= *":' "$conf")"
 check "listener の証明書パスは変えない" 3 "$(grep -c 'tls_cert_file *= *"/etc/openbao/tls/tls.crt"' "$conf")"
+
+# 公開 listener を無効にした描画(まだ適用しない。作業窓で使う)
+conf_no_public="$work/bao-no-public.hcl"
+terraform -chdir="$render_dir" output -raw rendered_no_public > "$conf_no_public" 2>/dev/null || : > "$conf_no_public"
+check "公開 listener 無効の描画ができる" 1 "$([ -s "$conf_no_public" ] && echo 1 || echo 0)"
+check "公開 listener 無効で listener は 2 つ" 2 "$(grep -c '^listener "tcp"' "$conf_no_public")"
+check "公開 listener 無効で公開 IP に bind しない" 0 "$(grep -c 'address *= *"192.0.2.9:8200"' "$conf_no_public")"
 check "api_addr は fqdn の https(:8200)" 1 "$(grep -c "^api_addr *= *\"https://$FQDN:8200\"\$" "$conf")"
 check "cluster_addr は WireGuard の 8201" 1 "$(grep -c '^cluster_addr *= *"https://192.0.2.1:8201"$' "$conf")"
 check "node_id が設定されている" 1 "$(grep -c 'node_id *= *"bao-02"' "$conf")"

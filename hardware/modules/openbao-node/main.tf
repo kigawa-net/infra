@@ -23,11 +23,12 @@ locals {
   retry_peers = [for p in var.peers : p if p.fqdn != var.fqdn]
 
   config = templatefile("${path.module}/files/openbao.hcl.tpl", {
-    fqdn       = var.fqdn
-    node_id    = var.node_id
-    wg_address = var.wg_address
-    peers      = local.retry_peers
-    host       = var.host
+    fqdn                    = var.fqdn
+    node_id                 = var.node_id
+    wg_address              = var.wg_address
+    peers                   = local.retry_peers
+    host                    = var.host
+    public_listener_enabled = var.public_listener_enabled
   })
 
   # /etc/hosts の管理ブロック(自分と全ピアの fqdn を、WireGuard の IP に向ける)
