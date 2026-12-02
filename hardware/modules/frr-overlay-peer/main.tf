@@ -71,6 +71,11 @@ locals {
   SCRIPT
 }
 
+locals {
+  frr_overlay_secret_dir          = "/dev/shm/frr-overlay-peer-secrets"
+  frr_overlay_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "frr" {
   triggers = {
     host        = var.host
@@ -86,6 +91,22 @@ resource "null_resource" "frr" {
   }
 
   provisioner "file" {
+    content     = local.frr_overlay_secret_stage_script
+    destination = "/tmp/frr-overlay-peer-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.frr_overlay_secret_dir} bash /tmp/frr-overlay-peer-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.frr_overlay_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.frr_conf
     destination = "/tmp/frr-overlay-peer.conf"
   }
@@ -95,7 +116,7 @@ resource "null_resource" "frr" {
   }
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/frr-overlay-peer-setup.sh; rc=$?; rm -f /tmp/frr-overlay-peer.conf /tmp/frr-overlay-peer-setup.sh; exit $rc",
+      "sudo -S env SECRET_STAGE_DIR=${local.frr_overlay_secret_dir} bash /tmp/frr-overlay-peer-secret-stage.sh run -- bash /tmp/frr-overlay-peer-setup.sh < ${local.frr_overlay_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/frr-overlay-peer.conf /tmp/frr-overlay-peer-setup.sh /tmp/frr-overlay-peer-secret-stage.sh; exit $rc",
     ]
   }
 }
