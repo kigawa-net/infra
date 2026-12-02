@@ -6,9 +6,10 @@
 
 - 3 ノード構成: bao-01（K8s の StatefulSet）、bao-02 / bao-03（systemd）。OpenBao 2.7.2、Shamir 5/3、手動 Unseal。
 - **再起動すると Sealed になり、Unseal 鍵保持者 3 名が必要**。listener の変更は、この作業窓を伴う。
-- **現状は 8200 がインターネットから直接届く**。`openbao.hcl.tpl` の `${host}:8200` と、ノードの `ufw` の `8200/tcp on eth0` による。2026-12-02 に外部から `https://207.231.111.196:8200/v1/sys/health` が 429、`https://143.203.220.195:8200/v1/sys/health` が 200 を返すことを確認した。
-  - これは `docs/openbao-implementation-design.md` §2 の「8200 は WireGuard 上だけ。公開 IP に開けない」と矛盾する。
-  - Phase 2 の入口を作ったあと、**public listener と `eth0` の許可を削除する**。OIDC のブラウザ遷移や UI が公開 IP に依存している可能性があるため、削除は作業窓で行い、外部からの UI / API 利用を先に洗い出す。
+- 2026-12-02 時点では、8200 がインターネットから直接届いていた。`openbao.hcl.tpl` の `${host}:8200` と、ノードの `ufw` の `8200/tcp on eth0` による。外部から `https://207.231.111.196:8200/v1/sys/health` が 429、`https://143.203.220.195:8200/v1/sys/health` が 200 を返すことを確認した。
+  - **2026-12-02 に `ufw` の `8200/tcp on eth0` を両ノードから削除した**（OpenBao の再起動なし）。外部からは接続できず、WireGuard / Overlay / loopback からは従来どおり到達できることを確認した。8201 は元から `eth0` 許可が無く、外部から接続できない。
+  - **public listener 自体は設定に残っている**（`${host}:8200`）。削除は OpenBao の再起動 → Unseal 鍵 3 名が必要なため、Phase 2 の作業窓で行う。それまでは `ufw` が防いでいる。
+  - これは `docs/openbao-implementation-design.md` §2 の「8200 は WireGuard 上だけ。公開 IP に開けない」と、まだ完全には一致していない（listener が残るため）。
 
 ## 1. 決定: API の入口は A（Cloudflare Access + Tunnel）
 
