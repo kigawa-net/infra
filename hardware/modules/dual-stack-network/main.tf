@@ -18,6 +18,11 @@ locals {
   YAML
 }
 
+locals {
+  dual_stack_secret_dir          = "/dev/shm/dual-stack-network-secrets"
+  dual_stack_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "dual_stack_network" {
   triggers = {
     host           = var.host
@@ -33,13 +38,29 @@ resource "null_resource" "dual_stack_network" {
   }
 
   provisioner "file" {
+    content     = local.dual_stack_secret_stage_script
+    destination = "/tmp/dual-stack-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.dual_stack_secret_dir} bash /tmp/dual-stack-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.dual_stack_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.netplan_config
     destination = "/tmp/60-inuyama-migration.yaml"
   }
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'install -m 600 /tmp/60-inuyama-migration.yaml /etc/netplan/60-inuyama-migration.yaml && rm -f /tmp/60-inuyama-migration.yaml && netplan apply && sleep 2 && ip -4 addr show ${var.interface}'",
+      "sudo -S env SECRET_STAGE_DIR=${local.dual_stack_secret_dir} bash /tmp/dual-stack-secret-stage.sh run -- bash -c 'install -m 600 /tmp/60-inuyama-migration.yaml /etc/netplan/60-inuyama-migration.yaml && rm -f /tmp/60-inuyama-migration.yaml && netplan apply && sleep 2 && ip -4 addr show ${var.interface}' < ${local.dual_stack_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/dual-stack-secret-stage.sh; exit $rc",
     ]
   }
 }
