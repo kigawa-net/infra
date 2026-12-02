@@ -19,6 +19,7 @@ tests=(
   lib/test-secret-get.sh
   lib/test-bws-retry.sh
   lib/test-sudo-password-quote.sh
+  scripts/test-check-keycloak-client-registration.sh
 
   hardware/k8s-worker5/test-maas-shutdown-target.sh
 
