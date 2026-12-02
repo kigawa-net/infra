@@ -52,9 +52,11 @@ listener "tcp" {
 %{ endif ~}
 
 # メトリクスは認証必須。Prometheus は、sys/metrics の read だけを持つ専用 token で scrape する。
+%{ if metrics_auth_field_enabled ~}
 telemetry {
   unauthenticated_metrics_access = false
 }
+%{ endif ~}
 
 # 監査デバイス(宣言的。OpenBao 2.x は、API(sys/audit)での有効化を拒否する)。
 # 起動と SIGHUP のときに、アクティブなノードで有効になる。全ノードで同じ設定にする。
