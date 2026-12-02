@@ -8,7 +8,7 @@
 
 ## 2. 現状
 
-- LiteLLM は `https://litellm.kigawa.net`(Ingress、`litellm-service`、master key 認証)で公開済み。`production-llm` は llama.cpp(CUDA) に移行済み。
+- LiteLLM は `https://litellm.kigawa.net`(Ingress、`litellm-service`、master key 認証)で公開済み。`production-llm` は vLLM(Qwen3.8-27B-INT4、worker5 の GPU x2)で配信。
 - open-webui は内部 URL(`litellm-service.kigawa-net-llm-proxy.svc`)で LiteLLM を呼ぶ。外部の Ingress を変えても影響しない。
 - DNS は Cloudflare の `*` ワイルドカードがあり、新しいホスト名に DNS の変更は要らない。
 - LiteLLM の JWT 認証はエンタープライズ機能の認識(要確認)。リポジトリには oauth2-proxy を Bearer 専用で前段に置く実績がある(`oneserver-files/`)。
