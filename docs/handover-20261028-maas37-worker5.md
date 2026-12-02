@@ -60,7 +60,7 @@
 ### 残っていること
 - **#417 のレビューとマージ。** マージ前に plan を確認する(k8s2 / k8s4 の `maas_rack` の `null_resource` が置き換えになる)。
 - **#440**: 電源オフ用の SSH 鍵と webhook token を、OpenBao で保管し、Terraform から取得する(`platform/openbao-config` が、まだ無い)。
-- **#441**: 既存の `echo '…' | sudo -S` を、秘密を文字列に埋め込まない方式(`lib/secret-stage.sh`)にそろえる。
+- **#441**: 既存の `echo '…' | sudo -S` を、秘密を文字列に埋め込まない方式(`lib/secret-stage.sh`)にそろえる。→ **2026-12-02 完了**。全モジュールを移行し、CI(`secret-hygiene`)で再導入を検出する。
 - **#316、#317 のクローズ判断**(上の 6)。
 - Ceph の警告が 3 件残っている(`mon fr` の空き容量 23%、deep-scrub の遅れ 2 PG、Telemetry の再同意)。今回の作業とは別の対応。
 

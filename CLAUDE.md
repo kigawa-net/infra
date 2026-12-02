@@ -86,7 +86,9 @@ Each module uses a single `null_resource` with SSH provisioners:
 2. `data "external" "sudo_password"` — fetches the sudo password from bws
 3. `data "external" "join_info"` — SSHes to the existing control plane to generate a kubeadm join token (and certificate key for control-plane joins); for control-plane modules, also removes dead etcd members before generating the token
 4. `provisioner "file"` — uploads a bash setup script to `/tmp/k8s-setup.sh`
-5. `provisioner "remote-exec"` — runs the script via `echo '<password>' | sudo -S bash /tmp/k8s-setup.sh`
+5. `provisioner "file"` / `provisioner "remote-exec"` — 秘密は tmpfs に置いたファイルから標準入力で渡し、`sudo -S ... run -- bash /tmp/k8s-setup.sh < /dev/shm/<module>-secrets/sudo-pass` のように実行する(`lib/secret-stage.sh`)。コマンド文字列にパスワードを入れない
+
+**sudo パスワードをコマンド文字列に入れない**(#441)。専用の tmpfs(`/dev/shm/<module>-secrets`)に `file` provisioner で 0600 の `sudo-pass` を置き、`sudo -S ... < .../sudo-pass` で標準入力から渡す。ディレクトリの作成・掃除は `lib/secret-stage.sh` の `prepare` / `run` / `clean` を使う。複数コマンドを実行するモジュールは `sudo -S -p '' "$@" < .../sudo-pass` の薄いラッパーを置く。`lib/test-sudo-password-quote.sh` と `.github/workflows/secret-hygiene.yml` が、`echo '<password>' | sudo -S` の再導入を検出する。
 
 The setup script uses `trap cleanup EXIT` to roll back (purge packages, `kubeadm reset -f`, delete config files) if any step fails.
 
@@ -94,7 +96,7 @@ The setup script uses `trap cleanup EXIT` to roll back (purge packages, `kubeadm
 
 - **Worker** (`hardware/`, `k8s-worker5/`): `data "external" "join_info"` SSHes to control plane and runs `sudo kubeadm token create --print-join-command`. Join uses `--token` and `--discovery-token-ca-cert-hash`.
 - **k8s-worker5 の MAAS 用 shutdown 受け口**(kigawa-net/infra#416、既定は無効): `maas_shutdown_public_key` と `maas_shutdown_allowed_from` を指定すると、専用ユーザー `maas-shutdown`(公開鍵ログインのみ、forced command で `sudo -n shutdown -h now` だけ)を作る。join とは別の `null_resource.maas_shutdown`(`files/maas-shutdown-setup.sh`)。公開鍵を空に戻すと、ユーザーと sudoers を消す。Rack 側の仕様は `hardware/modules/maas-rack/README.md` の「SSH によるシャットダウン」。
-- **Control-plane** (`k8s2/`): `join_info` pipes the sudo password via SSH (`echo '$sudo_pass' | sudo -S bash -c '...'`) to run two commands: `kubeadm init phase upload-certs --upload-certs` (gets `certificate_key`) and `kubeadm token create --print-join-command`. Join additionally uses `--control-plane --certificate-key`.
+- **Control-plane** (`k8s2/`): `join_info` は、ローカルのシェル変数の sudo パスワードを here-string(`<<<"$sudo_pass"`)で sudo に渡し(コマンド文字列には入れない)、2 つのコマンドを実行する: `kubeadm init phase upload-certs --upload-certs` (gets `certificate_key`) and `kubeadm token create --print-join-command`. Join additionally uses `--control-plane --certificate-key`.
 
 ### Heredoc quoting rules
 
@@ -106,7 +108,7 @@ Inside `<<-SCRIPT` heredocs used for provisioner `file` content:
 - `${var.foo}` still interpolates as Terraform
 - Remote bash variables must use `\${var}` to avoid Terraform treating them as interpolations
 
-The `sudo -S bash -c '...'` inner commands use single quotes on the SSH command line, so dollar signs inside must be escaped as `\$` and inner double-quotes as `\"`.
+The inner `bash -c '...'` commands that are passed to `sudo` use single quotes on the SSH command line, so dollar signs inside must be escaped as `\$` and inner double-quotes as `\"`.
 
 ### `run.sh` pattern
 

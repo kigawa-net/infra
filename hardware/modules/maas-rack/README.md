@@ -126,7 +126,7 @@ BMC の無い k8s-worker5(192.168.1.150)を、MAAS の電源オフ(Power off / R
 - **秘密の扱い(#417)**: 秘密(鍵・トークン・sudo パスワード)は、**tmpfs `/dev/shm/maas-wol-secrets`**(0700)へ `file` provisioner で送る。**remote-exec のコマンド文字列には入れない**(プロセス引数・ログに出ない)。sudo には `sudo -S ... < <パスワードのファイル>` で、標準入力から渡す。
   - 共通ヘルパー **`lib/secret-stage.sh`**: `prepare`(最初に実行。前回の残骸を消し、名前のファイルを 0600 の空で作る)、`run -- <cmd>`(root で、置いたファイルの所有者を root にし、コマンドを実行。**終了コードを保って、必ず消す**)、`clean`。
   - 残る穴: (a) 転送の完了から `run` が始まるまでの間、tmpfs 上に、0600 のファイルが ssh ユーザー所有で残る(接続が切れた場合など)。(b) その残骸は、**次の apply の最初の `prepare` で消す**。再起動でも消える(tmpfs)。(c) Terraform の state には秘密を載せない(triggers は sha256 のみ。file の内容は state に残らない)。ただし、変数の値は、apply を実行する環境のメモリと plan ファイルに載る(既存の仕組みと同じ)。(d) root 権限を持つ者は読める。
-  - **今回の変更の範囲**: この PR で追加・変更した箇所(webhook の手順と、k8s-worker5 の受け口)だけ、この方式。既存の他の手順(maas-rack の導入、join など)は従来の `echo '<password>' | sudo -S` のまま(別の変更で置き換える)。
+  - **全モジュールに適用済み(#441)**: 2026-12-02 に、`hardware/` の remote-exec はすべてこの方式(`lib/secret-stage.sh`、または同等のラッパー + 標準入力)になった。`.github/workflows/secret-hygiene.yml` が `echo '<password>' | sudo -S` の再導入を検出する。
 - **テスト**: `hardware/modules/maas-rack/test-maas-wol-webhook.sh`(インストーラの 4 つそろい・一部・無効化・トークンの形式、Python の `/off` の認証と各経路)、`hardware/modules/maas-rack/test_maas_wol_webhook.py`、`lib/test-secret-stage.sh`(残骸の掃除、trap での削除、インストーラの ABORT 後の回帰、sudo のパスワードの引用符)、`hardware/k8s-worker5/test-maas-shutdown-target.sh`(受け口の公開鍵・from の検証、sudoers の検証失敗、無効化)。いずれも偽のコマンドを使い、実機には触れない。
 - WoL には、対象機の BIOS と NIC の設定(Wake on LAN の有効化)と、S5(停止)でも NIC に給電されることが必要。
 
