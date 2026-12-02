@@ -69,6 +69,8 @@ jobs:
       - name: 変更されたモジュールを検出
         id: detect
         run: |
+          # 変更が無いとき grep が exit 1 を返し、pipefail でジョブが落ちるのを防ぐ
+          set +o pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             MODULES='[{"dir": "${{ inputs.dir }}", "module": "${{ inputs.module }}"}]'
           else
