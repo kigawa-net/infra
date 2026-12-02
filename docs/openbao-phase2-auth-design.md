@@ -8,7 +8,7 @@
 - **再起動すると Sealed になり、Unseal 鍵保持者 3 名が必要**。listener の変更は、この作業窓を伴う。
 - 2026-12-02 時点では、8200 がインターネットから直接届いていた。`openbao.hcl.tpl` の `${host}:8200` と、ノードの `ufw` の `8200/tcp on eth0` による。外部から `https://207.231.111.196:8200/v1/sys/health` が 429、`https://143.203.220.195:8200/v1/sys/health` が 200 を返すことを確認した。
   - **2026-12-02 に `ufw` の `8200/tcp on eth0` を両ノードから削除した**（OpenBao の再起動なし）。外部からは接続できず、WireGuard / Overlay / loopback からは従来どおり到達できることを確認した。8201 は元から `eth0` 許可が無く、外部から接続できない。
-  - **public listener 自体は設定に残っている**（`${host}:8200`）。削除は OpenBao の再起動 → Unseal 鍵 3 名が必要なため、Phase 2 の作業窓で行う。それまでは `ufw` が防いでいる。
+  - **public listener 自体は設定に残っている**（`${host}:8200`）。ただし module に `public_listener_enabled`（既定 true）を追加し、false の描画では listener が 2 つ（WireGuard / loopback）になることをテスト済み（PR #625）。削除の適用は OpenBao の再起動 → Unseal 鍵 3 名が必要なため、Phase 2 の作業窓で行う。それまでは `ufw` が防いでいる。
   - これは `docs/openbao-implementation-design.md` §2 の「8200 は WireGuard 上だけ。公開 IP に開けない」と、まだ完全には一致していない（listener が残るため）。
 
 ## 1. 決定: API の入口は A（Cloudflare Access + Tunnel）
@@ -84,7 +84,7 @@
 1. 外部から 8200 を使っているもの（UI、OIDC の redirect、監視）を洗い出す。
 2. `cloudflared` と Access アプリ、Service Token を用意する。**public listener はまだ残す**。
 3. `jwt-github` を有効化し、`kigawa-net/infra` の self-test Role と canary を作る。workflow で「自パスは読める / 他 repo のパスは 403」を確認する。
-4. 作業窓で public listener と `eth0` の 8200 許可を削除し、OpenBao を再起動 → Unseal する（鍵保持者 3 名）。
+4. 作業窓で public listener を無効化する。`./hardware/run.sh <root> plan -var='public_listener_enabled=false'` で listener が 2 つになることを確認し、**bao-02 → bao-03 の順**（leader を最後）に apply する。各 apply の後で `bao status` を確認し、Sealed になったら鍵保持者 3 名で Unseal する。`eth0` の 8200 許可は既に削除済み（ufw）。
 5. 外部経路を Access 経由に切り替え、health check と CI の login を確認する。
 6. recl の Role / パスを作り、recl #77 の CI を切り替える。GitHub Repository Secrets を削除する。
 7. 手順と監視を文書化し、#469 の受け入れ条件を確認する。
