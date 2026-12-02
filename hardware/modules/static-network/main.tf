@@ -8,6 +8,11 @@ locals {
   script = file("${path.module}/files/static-network.sh")
 }
 
+locals {
+  static_network_secret_dir          = "/dev/shm/static-network-secrets"
+  static_network_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "static_network" {
   triggers = {
     host        = var.host
@@ -25,6 +30,22 @@ resource "null_resource" "static_network" {
   }
 
   provisioner "file" {
+    content     = local.static_network_secret_stage_script
+    destination = "/tmp/static-network-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.static_network_secret_dir} bash /tmp/static-network-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.static_network_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.script
     destination = "/tmp/static-network.sh"
   }
@@ -32,7 +53,7 @@ resource "null_resource" "static_network" {
   # remote-exec の inline は dash で動くので、シバン付きのスクリプトを、bash で明示的に実行する(他のモジュールと同じ)。
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env IFACE='${var.interface}' ADDRESS='${var.address}' GATEWAY='${var.gateway}' bash /tmp/static-network.sh; rc=$?; rm -f /tmp/static-network.sh; exit $rc",
+      "sudo -S env SECRET_STAGE_DIR=${local.static_network_secret_dir} bash /tmp/static-network-secret-stage.sh run -- env IFACE='${var.interface}' ADDRESS='${var.address}' GATEWAY='${var.gateway}' bash /tmp/static-network.sh < ${local.static_network_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/static-network.sh /tmp/static-network-secret-stage.sh; exit $rc",
     ]
   }
 }
