@@ -88,6 +88,21 @@ module "control_plane" {
 # alice向けの部分は削除した。ただし/etc/wireguard/inuyama_private.key/
 # inuyama_public.keyは、ionos向けwg1(null_resource.ionos_wireguard)が
 # 共用鍵として引き続き参照しているため、鍵配置ロジック自体は残す。
+locals {
+  inuyama_wireguard_secret_dir                 = "/dev/shm/k8s4-inuyama-wireguard-secrets"
+  inuyama_wireguard_secret_stage_script        = file("${path.module}/../../lib/secret-stage.sh")
+  ionos_wireguard_secret_dir                   = "/dev/shm/k8s4-ionos-wireguard-secrets"
+  ionos_wireguard_secret_stage_script          = file("${path.module}/../../lib/secret-stage.sh")
+  ionos_gateway_link_secret_dir                = "/dev/shm/k8s4-ionos-gateway-link-secrets"
+  ionos_gateway_link_secret_stage_script       = file("${path.module}/../../lib/secret-stage.sh")
+  oracle_wireguard_secret_dir                  = "/dev/shm/k8s4-oracle-wireguard-secrets"
+  oracle_wireguard_secret_stage_script         = file("${path.module}/../../lib/secret-stage.sh")
+  inuyama_gateway_services_secret_dir          = "/dev/shm/k8s4-inuyama-gateway-services-secrets"
+  inuyama_gateway_services_secret_stage_script = file("${path.module}/../../lib/secret-stage.sh")
+  etcd_peer_masquerade_secret_dir              = "/dev/shm/k8s4-etcd-peer-masquerade-secrets"
+  etcd_peer_masquerade_secret_stage_script     = file("${path.module}/../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "inuyama_wireguard" {
   depends_on = [module.control_plane]
 
@@ -103,6 +118,23 @@ resource "null_resource" "inuyama_wireguard" {
     user        = var.ssh_user
     private_key = data.external.ssh_key.result.value
   }
+
+  provisioner "file" {
+    content     = local.inuyama_wireguard_secret_stage_script
+    destination = "/tmp/k8s4-inuyama-wireguard-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.inuyama_wireguard_secret_dir} bash /tmp/k8s4-inuyama-wireguard-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.inuyama_wireguard_secret_dir}/sudo-pass"
+  }
+
 
   provisioner "file" {
     content     = data.external.inuyama_wireguard_private_key.result.value
@@ -145,7 +177,7 @@ resource "null_resource" "inuyama_wireguard" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/inuyama-wireguard-setup.sh && rm -f /tmp/inuyama-wireguard-setup.sh /tmp/inuyama-wireguard-private.key",
+      "sudo -S env SECRET_STAGE_DIR=${local.inuyama_wireguard_secret_dir} bash /tmp/k8s4-inuyama-wireguard-secret-stage.sh run -- bash /tmp/inuyama-wireguard-setup.sh && rm -f /tmp/inuyama-wireguard-setup.sh /tmp/inuyama-wireguard-private.key; rc=$?; rm -f /tmp/k8s4-inuyama-wireguard-secret-stage.sh; exit $rc",
     ]
   }
 }
@@ -287,6 +319,23 @@ resource "null_resource" "ionos_wireguard" {
   }
 
   provisioner "file" {
+    content     = local.ionos_wireguard_secret_stage_script
+    destination = "/tmp/k8s4-ionos-wireguard-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.ionos_wireguard_secret_dir} bash /tmp/k8s4-ionos-wireguard-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.ionos_wireguard_secret_dir}/sudo-pass"
+  }
+
+
+  provisioner "file" {
     content     = <<-SCRIPT
       #!/bin/bash
       set -eo pipefail
@@ -352,7 +401,7 @@ resource "null_resource" "ionos_wireguard" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/ionos-wireguard-setup.sh && rm -f /tmp/ionos-wireguard-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.ionos_wireguard_secret_dir} bash /tmp/k8s4-ionos-wireguard-secret-stage.sh run -- bash /tmp/ionos-wireguard-setup.sh && rm -f /tmp/ionos-wireguard-setup.sh; rc=$?; rm -f /tmp/k8s4-ionos-wireguard-secret-stage.sh; exit $rc",
     ]
   }
 }
@@ -450,13 +499,30 @@ resource "null_resource" "ionos_gateway_link" {
   }
 
   provisioner "file" {
+    content     = local.ionos_gateway_link_secret_stage_script
+    destination = "/tmp/k8s4-ionos-gateway-link-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.ionos_gateway_link_secret_dir} bash /tmp/k8s4-ionos-gateway-link-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.ionos_gateway_link_secret_dir}/sudo-pass"
+  }
+
+
+  provisioner "file" {
     content     = local.ionos_gateway_link_script
     destination = "/tmp/ionos-gateway-link-setup.sh"
   }
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/ionos-gateway-link-setup.sh && rm -f /tmp/ionos-gateway-link-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.ionos_gateway_link_secret_dir} bash /tmp/k8s4-ionos-gateway-link-secret-stage.sh run -- bash /tmp/ionos-gateway-link-setup.sh && rm -f /tmp/ionos-gateway-link-setup.sh; rc=$?; rm -f /tmp/k8s4-ionos-gateway-link-secret-stage.sh; exit $rc",
     ]
   }
 }
@@ -486,6 +552,23 @@ resource "null_resource" "oracle_wireguard" {
     user        = var.ssh_user
     private_key = data.external.ssh_key.result.value
   }
+
+  provisioner "file" {
+    content     = local.oracle_wireguard_secret_stage_script
+    destination = "/tmp/k8s4-oracle-wireguard-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.oracle_wireguard_secret_dir} bash /tmp/k8s4-oracle-wireguard-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.oracle_wireguard_secret_dir}/sudo-pass"
+  }
+
 
   provisioner "file" {
     content     = <<-SCRIPT
@@ -538,7 +621,7 @@ resource "null_resource" "oracle_wireguard" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/oracle-wireguard-setup.sh && rm -f /tmp/oracle-wireguard-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.oracle_wireguard_secret_dir} bash /tmp/k8s4-oracle-wireguard-secret-stage.sh run -- bash /tmp/oracle-wireguard-setup.sh && rm -f /tmp/oracle-wireguard-setup.sh; rc=$?; rm -f /tmp/k8s4-oracle-wireguard-secret-stage.sh; exit $rc",
     ]
   }
 }
@@ -754,6 +837,23 @@ resource "null_resource" "inuyama_gateway_services" {
   }
 
   provisioner "file" {
+    content     = local.inuyama_gateway_services_secret_stage_script
+    destination = "/tmp/k8s4-inuyama-gateway-services-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.inuyama_gateway_services_secret_dir} bash /tmp/k8s4-inuyama-gateway-services-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.inuyama_gateway_services_secret_dir}/sudo-pass"
+  }
+
+
+  provisioner "file" {
     content     = <<-SCRIPT
       #!/bin/bash
       set -eo pipefail
@@ -841,7 +941,7 @@ resource "null_resource" "inuyama_gateway_services" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash -c 'bash /tmp/inuyama-gateway-services.sh && rm -f /tmp/inuyama-gateway-services.sh /tmp/inuyama-gateway-services.yaml'",
+      "sudo -S env SECRET_STAGE_DIR=${local.inuyama_gateway_services_secret_dir} bash /tmp/k8s4-inuyama-gateway-services-secret-stage.sh run -- bash -c 'bash /tmp/inuyama-gateway-services.sh && rm -f /tmp/inuyama-gateway-services.sh /tmp/inuyama-gateway-services.yaml'; rc=$?; rm -f /tmp/k8s4-inuyama-gateway-services-secret-stage.sh; exit $rc",
     ]
   }
 }
@@ -1046,6 +1146,23 @@ resource "null_resource" "etcd_peer_masquerade" {
   }
 
   provisioner "file" {
+    content     = local.etcd_peer_masquerade_secret_stage_script
+    destination = "/tmp/k8s4-etcd-peer-masquerade-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.etcd_peer_masquerade_secret_dir} bash /tmp/k8s4-etcd-peer-masquerade-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.etcd_peer_masquerade_secret_dir}/sudo-pass"
+  }
+
+
+  provisioner "file" {
     content     = local.etcd_peer_masquerade_script
     destination = "/tmp/etcd-peer-masquerade.sh"
   }
@@ -1070,7 +1187,7 @@ resource "null_resource" "etcd_peer_masquerade" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash -c 'install -m 755 /tmp/etcd-peer-masquerade.sh /usr/local/bin/etcd-peer-masquerade.sh && install -m 644 /tmp/etcd-peer-masquerade.service /etc/systemd/system/etcd-peer-masquerade.service && systemctl daemon-reload && systemctl enable etcd-peer-masquerade.service && systemctl restart etcd-peer-masquerade.service && rm -f /tmp/etcd-peer-masquerade.sh /tmp/etcd-peer-masquerade.service'",
+      "sudo -S env SECRET_STAGE_DIR=${local.etcd_peer_masquerade_secret_dir} bash /tmp/k8s4-etcd-peer-masquerade-secret-stage.sh run -- bash -c 'install -m 755 /tmp/etcd-peer-masquerade.sh /usr/local/bin/etcd-peer-masquerade.sh && install -m 644 /tmp/etcd-peer-masquerade.service /etc/systemd/system/etcd-peer-masquerade.service && systemctl daemon-reload && systemctl enable etcd-peer-masquerade.service && systemctl restart etcd-peer-masquerade.service && rm -f /tmp/etcd-peer-masquerade.sh /tmp/etcd-peer-masquerade.service'; rc=$?; rm -f /tmp/k8s4-etcd-peer-masquerade-secret-stage.sh; exit $rc",
     ]
   }
 }
