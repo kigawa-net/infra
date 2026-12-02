@@ -84,7 +84,7 @@
 1. 外部から 8200 を使っているもの（UI、OIDC の redirect、監視）を洗い出す。
 2. `cloudflared` と Access アプリ、Service Token を用意する。**public listener はまだ残す**。
 3. `jwt-github` を有効化し、`kigawa-net/infra` の self-test Role と canary を作る。workflow で「自パスは読める / 他 repo のパスは 403」を確認する。
-4. 作業窓で public listener を無効化する。`./hardware/run.sh <root> plan -var='public_listener_enabled=false'` で listener が 2 つになることを確認し、**bao-02 → bao-03 の順**（leader を最後）に apply する。各 apply の後で `bao status` を確認し、Sealed になったら鍵保持者 3 名で Unseal する。`eth0` の 8200 許可は既に削除済み（ufw）。
+4. 作業窓で public listener を無効化する。詳細は `docs/openbao-public-listener-removal.md` の手順に従う（`public_listener_enabled=false`、**bao-02 → bao-03（leader を最後）**、各 apply 後に鍵保持者 3 名で Unseal）。`eth0` の 8200 許可は既に削除済み（ufw）。
 5. 外部経路を Access 経由に切り替え、health check と CI の login を確認する。
 6. recl の Role / パスを作り、recl #77 の CI を切り替える。GitHub Repository Secrets を削除する。
 7. 手順と監視を文書化し、#469 の受け入れ条件を確認する。
