@@ -34,9 +34,15 @@ bao status -format=json | jq '{sealed,initialized,ha_enabled,leader_address}'
 ### 2. bao-02 の plan（leader でないことを確認してから）
 
 ```bash
-./hardware/run.sh bao-02 plan -var='public_listener_enabled=false' -out=/tmp/bao-02-listener.tfplan
+./hardware/run.sh bao-02 plan \
+  -var='public_listener_enabled=false' \
+  -var='metrics_auth_field_enabled=false' \
+  -out=/tmp/bao-02-listener.tfplan
 ./hardware/run.sh bao-02 show /tmp/bao-02-listener.tfplan
 ```
+
+- `metrics_auth_field_enabled=false` も同じ再起動で適用できる（任意）。OpenBao 2.7.2 が無視している `unauthenticated_metrics_access` を消し、起動時の警告を止める。metrics は既定で認証必須のまま。
+- listener だけを外す場合は、この var を省略してよい。
 
 - `null_resource.openbao_node` の置換（1 to add / 1 to destroy）以外の差分が無いことを確認する。
 - plan ファイルは Secret を含み得る。共有・コミットせず、作業後に削除する。
@@ -95,7 +101,7 @@ leader の場合は、apply で leader 選出が起きる。手順 2〜5 を bao
 listener を戻す場合も、同じく再起動と Unseal を伴う。
 
 ```bash
-./hardware/run.sh bao-02 plan -var='public_listener_enabled=true' -out=/tmp/bao-02-listener-rollback.tfplan
+./hardware/run.sh bao-02 plan -var='public_listener_enabled=true' -var='metrics_auth_field_enabled=true' -out=/tmp/bao-02-listener-rollback.tfplan
 ./hardware/run.sh bao-02 show /tmp/bao-02-listener-rollback.tfplan
 ./hardware/run.sh bao-02 apply -input=false /tmp/bao-02-listener-rollback.tfplan
 # 手順 4 と同じく Unseal
