@@ -188,3 +188,9 @@ variable "public_listener_enabled" {
   type        = bool
   default     = true
 }
+
+variable "metrics_auth_field_enabled" {
+  description = "telemetry の unauthenticated_metrics_access を書くか。OpenBao 2.7 は未対応の field として警告するが無視する。false にすると警告が消える(再起動を伴う)"
+  type        = bool
+  default     = true
+}

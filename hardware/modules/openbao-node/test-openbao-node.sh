@@ -52,7 +52,8 @@ output "rendered" {
     node_id                 = "bao-02"
     wg_address              = "192.0.2.1"
     host                    = "192.0.2.9"
-    public_listener_enabled = true
+    public_listener_enabled    = true
+    metrics_auth_field_enabled = true
     # modules/openbao-node/main.tf の retry_peers と同じ絞り込み(fqdn で自分を除く)
     peers = [for p in local.all_peers : p if p.fqdn != local.self_fqdn]
   })
@@ -64,7 +65,8 @@ output "rendered_no_public" {
     node_id                 = "bao-02"
     wg_address              = "192.0.2.1"
     host                    = "192.0.2.9"
-    public_listener_enabled = false
+    public_listener_enabled    = false
+    metrics_auth_field_enabled = false
     peers = [for p in local.all_peers : p if p.fqdn != local.self_fqdn]
   })
 }
@@ -101,6 +103,8 @@ terraform -chdir="$render_dir" output -raw rendered_no_public > "$conf_no_public
 check "公開 listener 無効の描画ができる" 1 "$([ -s "$conf_no_public" ] && echo 1 || echo 0)"
 check "公開 listener 無効で listener は 2 つ" 2 "$(grep -c '^listener "tcp"' "$conf_no_public")"
 check "公開 listener 無効で公開 IP に bind しない" 0 "$(grep -c 'address *= *"192.0.2.9:8200"' "$conf_no_public")"
+check "metrics field 無効で telemetry を書かない" 0 "$(grep -c 'telemetry' "$conf_no_public")"
+check "metrics field 無効で unauthenticated_metrics_access を書かない" 0 "$(grep -c 'unauthenticated_metrics_access' "$conf_no_public")"
 check "api_addr は fqdn の https(:8200)" 1 "$(grep -c "^api_addr *= *\"https://$FQDN:8200\"\$" "$conf")"
 check "cluster_addr は WireGuard の 8201" 1 "$(grep -c '^cluster_addr *= *"https://192.0.2.1:8201"$' "$conf")"
 check "node_id が設定されている" 1 "$(grep -c 'node_id *= *"bao-02"' "$conf")"
