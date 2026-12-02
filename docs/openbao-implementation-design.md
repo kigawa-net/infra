@@ -186,13 +186,19 @@ issue は **フェーズごとの親 issue + 1 PR 1 テーマの子 issue** に�
 3. 保管者 5 名・保管先(オフライン媒体)を台帳化。3 名が揃わないと復旧できないので、**保管者の不在・退任時の再配布(`rekey`)手順**を決める。
 4. 初期設定が終わったら root token を失効。
 
-**要検討**: 再起動のたびに 3 名の手動 Unseal が必要。IONOS・第3拠点の VPS 再起動は予告なく起きうる。1 ノードの Sealed は許容(2 ノードで継続)だが、**2 ノード同時 Sealed でクォーラム喪失**になる。短期は Sealed 監視を最優先アラートにし、中期は独立 KMS による Auto Unseal(全体設計の「将来検討」)への移行判断を Phase 3 完了時に行う。
+**2026-11-27 に Auto Unseal を実装済み**(手動 Unseal は非常用)。KMS ではなく、Shamir の鍵を各ノードのローカルに 0600 で置き、起動時に Sealed を検出して自動で Unseal する方式:
+
+- bao-01(K8s): StatefulSet に `auto-unseal` サイドカー。スクリプトは ConfigMap `openbao-auto-unseal`、鍵は Secret `openbao-unseal-keys`(kigawa-net-k8s)
+- bao-02/03: systemd の `openbao-auto-unseal.service`。鍵は `/etc/openbao/auto-unseal/keys.d/1..3.txt`(0600 root、openbao-node モジュールの対象外で人が配置)
+- 実績: 2026-11-27 の導入時と 12-01 の Pod 再作成時に自動復帰。`RESTARTS 0` で稼働
+
+**残るリスク**: 鍵がノード上にあるため、ノード侵害時は Unseal できる(ただし侵害時点でデータも読めるため、追加の露出は限定的)。独立 KMS による Auto Unseal は Phase 3 の「将来検討」のまま。鍵の欠落・パーミッション不備では起動できないので、Sealed 監視は残す(ノード側の systemd timer と、K8s からの Blackbox Probe の二重)。
 
 手動 Unseal 運用では OS の自動更新に伴う OpenBao の再起動でも Sealed になる。
 bao-02 / bao-03 は [apt-upgrade-window](../hardware/modules/apt-upgrade-window/README.md) で `apt-daily-upgrade.timer` の時刻を 03:00 / 09:00 UTC にずらし、同時再起動を避ける。
 APT の自動更新時は `DPkg::Post-Invoke` で実行される needrestart が OpenBao を再起動しうる。
 [modules/needrestart-exclude](../hardware/modules/needrestart-exclude/README.md) で `openbao.service` を再起動対象から外し、apt-upgrade-window による時刻の分散と併用する。
-恒久対策は Auto Unseal。方式・移行手順・リスクは [openbao-autounseal-design.md](openbao-autounseal-design.md) にまとめた(AWS KMS のプラグイン方式。移行はクラスタ全体の短時間停止を伴う)。
+恒久対策は Auto Unseal(2026-11-27 に実装。上記)。方式・移行手順・リスクは [openbao-autounseal-design.md](openbao-autounseal-design.md) にまとめた(AWS KMS のプラグイン方式。移行はクラスタ全体の短時間停止を伴う)。
 
 ## 7. バックアップ(`modules/openbao-backup`)
 
