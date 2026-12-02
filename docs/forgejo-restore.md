@@ -18,7 +18,13 @@
   `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `RESTIC_REPOSITORY`,
   `AWS_DEFAULT_REGION`。
 - `RESTIC_PASSWORD` は `~/.step/forgejo-restic-password` と Secret に保存している。
-  **失うと restic の復元ができない**。BWS / OpenBao へ退避する。
+  **失うと restic の復元ができない**。BWS にも退避済み(2026-12-02):
+  - `forgejo-restic-password`
+  - `forgejo-stepca-ca-password`
+  - `forgejo-stepca-oidc-client-secret`
+
+  プロジェクトは BWS の既存 secret `eb5eb0e8-2a4a-4398-a756-b37000d87d64` と同じ
+  (`3f39dcb2-4e04-4c80-bcc4-b3e100e4e27a`)。OpenBao への退避は未実施。
 
 対象イメージ(`ceph-rbd`):
 
@@ -62,6 +68,16 @@ CA は `step-ca-secrets` の CA パスワードがなければ復号できない
    `volumeAttributes.imageName` / `volumeHandle` を差し替える)。
 4. CA の場合は Secret `step-ca-secrets` の CA パスワードも必要。Secret と etcd の
    バックアップ(`docs/etcd-backup-restore.md`)を別途確保する。
+
+## 復元テストの実績
+
+2026-12-02 に両経路を検証済み。
+
+- ローカル: `backup-20261202` スナップショットからリストアした CA で
+  `step certificate fingerprint` が稼働中の CA と一致。
+- R2: restic snapshot `d1390072`(31GiB、R2 保存 6.1GiB)から `/export` にリストアし、
+  `rbd import` → 静的 PV/PVC でマウント → CA root fingerprint 一致
+  (`4e342ad8849dc7440c505541e72226380c0d33f2b4e3b64cce0be7e51a4dd6d5`)。
 
 ## 注意
 
