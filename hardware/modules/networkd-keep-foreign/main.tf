@@ -9,6 +9,11 @@ locals {
   script = file("${path.module}/files/networkd-keep-foreign.sh")
 }
 
+locals {
+  networkd_keep_foreign_secret_dir          = "/dev/shm/networkd-keep-foreign-secrets"
+  networkd_keep_foreign_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "networkd_keep_foreign" {
   triggers = {
     host        = var.host
@@ -23,13 +28,29 @@ resource "null_resource" "networkd_keep_foreign" {
   }
 
   provisioner "file" {
+    content     = local.networkd_keep_foreign_secret_stage_script
+    destination = "/tmp/networkd-keep-foreign-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.networkd_keep_foreign_secret_dir} bash /tmp/networkd-keep-foreign-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.networkd_keep_foreign_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.script
     destination = "/tmp/networkd-keep-foreign.sh"
   }
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/networkd-keep-foreign.sh; rc=$?; rm -f /tmp/networkd-keep-foreign.sh; exit $rc",
+      "sudo -S env SECRET_STAGE_DIR=${local.networkd_keep_foreign_secret_dir} bash /tmp/networkd-keep-foreign-secret-stage.sh run -- bash /tmp/networkd-keep-foreign.sh < ${local.networkd_keep_foreign_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/networkd-keep-foreign.sh /tmp/networkd-keep-foreign-secret-stage.sh; exit $rc",
     ]
   }
 }
