@@ -6,7 +6,7 @@
 
 - **Unseal 鍵保持者 3 名**（Shamir 5/3）が待機している。再起動後は 3 名が揃うまで API は 503。
 - bao-02 / bao-03 に SSH（root）でき、WireGuard / Overlay の経路が正常。
-- `ufw` の `8200/tcp on eth0` は削除済み（2026-12-02）。外部公開チェックが通っている。
+- `ufw` の `8200/tcp on eth0` は削除済み（2026-12-02）。変更は `/etc/ufw/user.rules` に保存されており、再起動後も維持されることを確認済み。外部公開チェックが通っている。
 - 現在の leader を確認する。**leader を最後に**適用する。
 - apt の自動更新と重ならない時間に行う（`apt-upgrade-window` と `needrestart-exclude` は設定済み）。
 - 可能ならスナップショットを取る。取れない場合は、少なくとも `/etc/openbao/openbao.hcl` と unit をバックアップする。
