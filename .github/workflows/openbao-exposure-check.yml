@@ -1,0 +1,40 @@
+name: OpenBao exposure check
+
+# OpenBao の 8200 / 8201 がインターネットから接続できないことを確認する。
+# 2026-12-02: ufw の eth0 許可を削除して遮断した（#469）。
+# listener 自体はまだ残っているため、ufw の設定が戻ると再び露出する。
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/openbao-exposure-check.yml
+
+concurrency:
+  group: openbao-exposure-check
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  no-public-8200:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 8200/8201 が外部から接続できないこと
+        run: |
+          set -u
+          fail=0
+          for host in 207.231.111.196 143.203.220.195; do
+            for port in 8200 8201; do
+              if timeout 8 bash -c "</dev/tcp/${host}/${port}" 2>/dev/null; then
+                echo "::error::${host}:${port} に外部から接続できました"
+                fail=1
+              else
+                echo "ok: ${host}:${port} は外部から接続できない"
+              fi
+            done
+          done
+          exit "${fail}"
