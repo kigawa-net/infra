@@ -305,3 +305,5 @@ resource "null_resource" "openbao_node" {
   }
 
 }
+
+# plan comment permission test
