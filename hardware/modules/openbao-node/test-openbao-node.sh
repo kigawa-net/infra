@@ -272,6 +272,8 @@ check "bao バイナリが配置される" 1 "$(exists "$sb/root/usr/local/bin/b
 check "apt で certbot と cloudflare プラグインを入れる(初回のみ)" 1 "$(grep -c '^apt-get install .*certbot python3-certbot-dns-cloudflare' "$calls")"
 check "apt は DEBIAN_FRONTEND=noninteractive" 2 "$(grep -c 'DF=noninteractive' "$calls")"
 check "cloudflare.ini は 0600" 600 "$(stat -c %a "$sb/root/etc/letsencrypt/cloudflare.ini" 2>/dev/null)"
+check "cloud-init の manage_etc_hosts を無効にする" 1 "$(grep -c '^manage_etc_hosts: false$' "$sb/root/etc/cloud/cloud.cfg.d/99-openbao-manage-etc-hosts.cfg" 2>/dev/null)"
+check "cloud-init 設定は 0644" 644 "$(stat -c '%a' "$sb/root/etc/cloud/cloud.cfg.d/99-openbao-manage-etc-hosts.cfg" 2>/dev/null)"
 check "cloudflare.ini の中身はトークン 1 行" 1 "$(grep -c "^dns_cloudflare_api_token = $TOKEN_VALUE\$" "$sb/root/etc/letsencrypt/cloudflare.ini" 2>/dev/null)"
 check "証明書を発行する(初回)" 1 "$(grep -c '^certbot certonly' "$calls")"
 check "certonly は dns-cloudflare・資格情報・fqdn・非対話" 1 "$(grep -c "^certbot certonly --dns-cloudflare --dns-cloudflare-credentials $sb/root/etc/letsencrypt/cloudflare.ini -d $FQDN --non-interactive --agree-tos --register-unsafely-without-email\$" "$calls")"
@@ -301,6 +303,7 @@ check "証明書の発行は start より前" 1 "$(c=$(grep -n '^certbot certonl
 check "operator init は呼ばれない" 0 "$(grep -c '^bao operator' "$calls")"
 check "ステージ(トークンを含む)は消される" 0 "$(exists "$sb/stage")"
 hosts_sum_before=$(sha256sum < "$sb/root/etc/hosts")
+cloud_init_sum_before=$(sha256sum < "$sb/root/etc/cloud/cloud.cfg.d/99-openbao-manage-etc-hosts.cfg")
 
 # (b) 再実行(変更なし): 証明書は発行し直さない。apt・hosts・再起動・再読込もしない
 write_stage
@@ -312,6 +315,7 @@ check "証明書を削除もしない" 0 "$(grep -c '^certbot delete' "$calls")"
 check "certbot 導入済みなら apt を呼ばない" 0 "$(grep -c '^apt-get install' "$calls")"
 check "hosts は内容が同じなら変えない" "$hosts_sum_before" "$(sha256sum < "$sb/root/etc/hosts")"
 check "hosts の管理ブロックは 1 つのまま" 1 "$(hosts_block_count)"
+check "cloud-init 設定は内容が同じなら変えない" "$cloud_init_sum_before" "$(sha256sum < "$sb/root/etc/cloud/cloud.cfg.d/99-openbao-manage-etc-hosts.cfg")"
 check "変更なしなら restart しない" 0 "$(grep -c 'systemctl restart' "$calls")"
 check "変更なしなら reload もしない" 0 "$(grep -c 'systemctl reload' "$calls")"
 
