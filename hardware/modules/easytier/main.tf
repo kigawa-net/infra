@@ -41,6 +41,11 @@ locals {
   TOML
 }
 
+locals {
+  easytier_secret_dir          = "/dev/shm/easytier-secrets"
+  easytier_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "easytier" {
   lifecycle {
     precondition {
@@ -73,6 +78,22 @@ resource "null_resource" "easytier" {
   }
 
   provisioner "file" {
+    content     = local.easytier_secret_stage_script
+    destination = "/tmp/easytier-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.easytier_secret_dir} bash /tmp/easytier-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.easytier_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     source      = "${path.module}/files/easytier-setup.sh"
     destination = "/tmp/easytier-setup.sh"
   }
@@ -92,7 +113,7 @@ resource "null_resource" "easytier" {
   provisioner "remote-exec" {
     inline = [
       # root で接続するノード(ionos)は sudo を使わず直接実行する(hardware/ionos と同じ)。root でなければ sudo -S。
-      "run() { env ET_VERSION='${var.easytier_version}' ET_ARCH='${var.easytier_arch}' ET_SHA256='${var.easytier_sha256}' ET_SECURE_MODE='${var.secure_mode_enabled}' ET_UFW_ALLOW='${join(" ", var.ufw_allow)}' ET_OVERLAY_CIDR='${local.overlay_cidr}' ET_OVERLAY_ALLOW='${join(" ", var.overlay_allow)}' bash /tmp/easytier-setup.sh; }; if [ \"$(id -u)\" -eq 0 ]; then run; else printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env ET_VERSION='${var.easytier_version}' ET_ARCH='${var.easytier_arch}' ET_SHA256='${var.easytier_sha256}' ET_SECURE_MODE='${var.secure_mode_enabled}' ET_UFW_ALLOW='${join(" ", var.ufw_allow)}' ET_OVERLAY_CIDR='${local.overlay_cidr}' ET_OVERLAY_ALLOW='${join(" ", var.overlay_allow)}' bash /tmp/easytier-setup.sh; fi; rc=$?; rm -f /tmp/easytier-setup.sh /tmp/easytier.toml /tmp/easytier-credential.env; exit $rc",
+      "run() { env ET_VERSION='${var.easytier_version}' ET_ARCH='${var.easytier_arch}' ET_SHA256='${var.easytier_sha256}' ET_SECURE_MODE='${var.secure_mode_enabled}' ET_UFW_ALLOW='${join(" ", var.ufw_allow)}' ET_OVERLAY_CIDR='${local.overlay_cidr}' ET_OVERLAY_ALLOW='${join(" ", var.overlay_allow)}' bash /tmp/easytier-setup.sh; }; if [ \"$(id -u)\" -eq 0 ]; then run; rc=$?; SECRET_STAGE_DIR=${local.easytier_secret_dir} bash /tmp/easytier-secret-stage.sh clean; else sudo -S env SECRET_STAGE_DIR=${local.easytier_secret_dir} bash /tmp/easytier-secret-stage.sh run -- env ET_VERSION='${var.easytier_version}' ET_ARCH='${var.easytier_arch}' ET_SHA256='${var.easytier_sha256}' ET_SECURE_MODE='${var.secure_mode_enabled}' ET_UFW_ALLOW='${join(" ", var.ufw_allow)}' ET_OVERLAY_CIDR='${local.overlay_cidr}' ET_OVERLAY_ALLOW='${join(" ", var.overlay_allow)}' bash /tmp/easytier-setup.sh; rc=$?; fi; rm -f /tmp/easytier-setup.sh /tmp/easytier.toml /tmp/easytier-credential.env /tmp/easytier-secret-stage.sh; exit $rc",
     ]
   }
 }
