@@ -1,0 +1,36 @@
+name: Keycloak client registration drift
+
+# realm kigawa-net の Client Registration Policy が、期待する状態から
+# ずれていないかを毎日確認する(#270)。IaC のリソースが無いため、
+# 手動変更の巻き戻りを検出するための読み取り専用チェック。
+#
+# 本番の Keycloak 管理者パスワードを BWS から読む。PR では実行しない
+# (schedule と workflow_dispatch だけ)。
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install bws CLI
+        run: bash scripts/install-bws.sh
+      - name: Client Registration Policy を確認
+        env:
+          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+          KEYCLOAK_URL: https://user.kigawa.net
+        run: |
+          set -uo pipefail
+          source lib/bws-retry.sh
+          pw=$(bws_get_value e38ac3a1-1988-44a4-8421-b47000d79995) || {
+            echo "Keycloak の管理者パスワードを取得できません" >&2
+            exit 1
+          }
+          KEYCLOAK_ADMIN_PASSWORD="$pw" bash scripts/check-keycloak-client-registration.sh
