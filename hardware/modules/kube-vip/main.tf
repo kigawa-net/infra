@@ -152,7 +152,23 @@ locals {
     WantedBy=timers.target
     UNIT
 
-  sudo = "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S"
+  sudo_kube_vip        = "bash /tmp/kube-vip-sudo.sh"
+  sudo_kube_vip_health = "bash /tmp/kube-vip-health-sudo.sh"
+}
+
+locals {
+  kube_vip_secret_dir                 = "/dev/shm/kube-vip-secrets"
+  kube_vip_secret_stage_script        = file("${path.module}/../../../lib/secret-stage.sh")
+  kube_vip_sudo_wrapper               = <<-SCRIPT
+    #!/bin/bash
+    exec sudo -S -p '' "$@" < /dev/shm/kube-vip-secrets/sudo-pass
+  SCRIPT
+  kube_vip_health_secret_dir          = "/dev/shm/kube-vip-health-secrets"
+  kube_vip_health_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+  kube_vip_health_sudo_wrapper        = <<-SCRIPT
+    #!/bin/bash
+    exec sudo -S -p '' "$@" < /dev/shm/kube-vip-health-secrets/sudo-pass
+  SCRIPT
 }
 
 resource "null_resource" "kube_vip" {
@@ -172,6 +188,28 @@ resource "null_resource" "kube_vip" {
   }
 
   provisioner "file" {
+    content     = local.kube_vip_secret_stage_script
+    destination = "/tmp/kube-vip-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.kube_vip_secret_dir} bash /tmp/kube-vip-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.kube_vip_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = local.kube_vip_sudo_wrapper
+    destination = "/tmp/kube-vip-sudo.sh"
+  }
+
+
+  provisioner "file" {
     content     = local.rbac_yaml
     destination = "/tmp/kube-vip-rbac.yaml"
   }
@@ -186,16 +224,17 @@ resource "null_resource" "kube_vip" {
   # apiserverがクラッシュループしている間の緩和策として使う想定)。
   provisioner "remote-exec" {
     inline = [
-      var.enabled ? "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /tmp/kube-vip-rbac.yaml" : "true",
+      var.enabled ? "bash /tmp/kube-vip-sudo.sh kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /tmp/kube-vip-rbac.yaml" : "true",
       # Terraform が書いた(または意図的に外した)状態を優先する。ヘルスチェックが退避した
       # 古いコピーが残っていると、後で復元されて、新しいマニフェストや enabled=false を覆すため、
       # 一緒に消す。ヘルスチェック(kube-vip-health.sh)と同じロックで直列化する。さもないと、
       # 書いた直後のマニフェストをチェックが退避し、そのコピーを私たちが消して、どちらも残らない。
       # (チェックは flock -n なので、ロック中の tick は飛ばされるだけ)
       var.enabled
-      ? "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'mkdir -p /var/lib/kube-vip-health && flock /var/lib/kube-vip-health/lock bash -c \"cp /tmp/kube-vip-pod.yaml /etc/kubernetes/manifests/kube-vip.yaml && rm -f /var/lib/kube-vip-health/kube-vip.yaml\"'"
-      : "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'mkdir -p /var/lib/kube-vip-health && flock /var/lib/kube-vip-health/lock bash -c \"rm -f /etc/kubernetes/manifests/kube-vip.yaml /var/lib/kube-vip-health/kube-vip.yaml\"'",
+      ? "bash /tmp/kube-vip-sudo.sh bash -c 'mkdir -p /var/lib/kube-vip-health && flock /var/lib/kube-vip-health/lock bash -c \"cp /tmp/kube-vip-pod.yaml /etc/kubernetes/manifests/kube-vip.yaml && rm -f /var/lib/kube-vip-health/kube-vip.yaml\"'"
+      : "bash /tmp/kube-vip-sudo.sh bash -c 'mkdir -p /var/lib/kube-vip-health && flock /var/lib/kube-vip-health/lock bash -c \"rm -f /etc/kubernetes/manifests/kube-vip.yaml /var/lib/kube-vip-health/kube-vip.yaml\"'",
       "rm -f /tmp/kube-vip-rbac.yaml /tmp/kube-vip-pod.yaml",
+      "SECRET_STAGE_DIR=${local.kube_vip_secret_dir} bash /tmp/kube-vip-secret-stage.sh clean; rm -f /tmp/kube-vip-sudo.sh /tmp/kube-vip-secret-stage.sh",
     ]
   }
 }
@@ -223,6 +262,28 @@ resource "null_resource" "kube_vip_health" {
   }
 
   provisioner "file" {
+    content     = local.kube_vip_health_secret_stage_script
+    destination = "/tmp/kube-vip-health-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.kube_vip_health_secret_dir} bash /tmp/kube-vip-health-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.kube_vip_health_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = local.kube_vip_health_sudo_wrapper
+    destination = "/tmp/kube-vip-health-sudo.sh"
+  }
+
+
+  provisioner "file" {
     content     = local.health_script
     destination = "/tmp/kube-vip-health.sh"
   }
@@ -240,21 +301,27 @@ resource "null_resource" "kube_vip_health" {
   provisioner "remote-exec" {
     inline = concat(
       var.health_check_enabled ? [
-        "${local.sudo} install -m 0755 /tmp/kube-vip-health.sh /usr/local/bin/kube-vip-health.sh",
-        "${local.sudo} install -m 0644 /tmp/kube-vip-health.service /etc/systemd/system/kube-vip-health.service",
-        "${local.sudo} install -m 0644 /tmp/kube-vip-health.timer /etc/systemd/system/kube-vip-health.timer",
-        "${local.sudo} systemctl daemon-reload",
-        "${local.sudo} systemctl enable kube-vip-health.timer",
-        "${local.sudo} systemctl restart kube-vip-health.timer",
+        "${local.sudo_kube_vip_health} install -m 0755 /tmp/kube-vip-health.sh /usr/local/bin/kube-vip-health.sh",
+        "${local.sudo_kube_vip_health} install -m 0644 /tmp/kube-vip-health.service /etc/systemd/system/kube-vip-health.service",
+        "${local.sudo_kube_vip_health} install -m 0644 /tmp/kube-vip-health.timer /etc/systemd/system/kube-vip-health.timer",
+        "${local.sudo_kube_vip_health} systemctl daemon-reload",
+        "${local.sudo_kube_vip_health} systemctl enable kube-vip-health.timer",
+        "${local.sudo_kube_vip_health} systemctl restart kube-vip-health.timer",
         ] : [
         # 無効化: timer を止め、実行中のチェックも止めてから(チェックの途中で、あとから退避されるのを防ぐ)、
         # 退避中のマニフェストがあれば戻す(止めたまま放置しない)。ただし kube-vip を意図的に外している
         # (enabled=false)ときは戻さない。マニフェストのディレクトリは root 専用(0700)なので、存在の確認は sudo で行う。
-        "${local.sudo} systemctl disable --now kube-vip-health.timer || true",
-        "${local.sudo} systemctl stop kube-vip-health.service || true",
-        var.enabled ? "if ${local.sudo} test -f /var/lib/kube-vip-health/kube-vip.yaml && ! ${local.sudo} test -f /etc/kubernetes/manifests/kube-vip.yaml; then ${local.sudo} mv /var/lib/kube-vip-health/kube-vip.yaml /etc/kubernetes/manifests/kube-vip.yaml; fi" : "true",
+        "${local.sudo_kube_vip_health} systemctl disable --now kube-vip-health.timer || true",
+        "${local.sudo_kube_vip_health} systemctl stop kube-vip-health.service || true",
+        var.enabled ? "if ${local.sudo_kube_vip_health} test -f /var/lib/kube-vip-health/kube-vip.yaml && ! ${local.sudo_kube_vip_health} test -f /etc/kubernetes/manifests/kube-vip.yaml; then ${local.sudo_kube_vip_health} mv /var/lib/kube-vip-health/kube-vip.yaml /etc/kubernetes/manifests/kube-vip.yaml; fi" : "true",
       ],
       ["rm -f /tmp/kube-vip-health.sh /tmp/kube-vip-health.service /tmp/kube-vip-health.timer"],
     )
   }
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.kube_vip_health_secret_dir} bash /tmp/kube-vip-health-secret-stage.sh clean; rm -f /tmp/kube-vip-health-sudo.sh /tmp/kube-vip-health-secret-stage.sh",
+    ]
+  }
+
 }

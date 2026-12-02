@@ -44,6 +44,15 @@ CONF
   SCRIPT
 }
 
+locals {
+  knot_secret_dir          = "/dev/shm/knot-secrets"
+  knot_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+  knot_sudo_wrapper        = <<-SCRIPT
+    #!/bin/bash
+    exec sudo -S -p '' "$@" < /dev/shm/knot-secrets/sudo-pass
+  SCRIPT
+}
+
 resource "null_resource" "knot" {
   triggers = {
     host      = var.host
@@ -67,6 +76,28 @@ resource "null_resource" "knot" {
     timeout = "20m"
   }
 
+  provisioner "file" {
+    content     = local.knot_secret_stage_script
+    destination = "/tmp/knot-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.knot_secret_dir} bash /tmp/knot-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.knot_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = local.knot_sudo_wrapper
+    destination = "/tmp/knot-sudo.sh"
+  }
+
+
   # 同一ホスト上の他モジュール(control_plane/wireguard/keepalived等)のapt-getとの
   # 並列実行やOSのunattended-upgradesとの競合でdpkgロックが取れず失敗することが
   # ある。事前にロックが空くのを待つだけではチェック直後に別プロセスが取って
@@ -74,8 +105,8 @@ resource "null_resource" "knot" {
   # (hardware/modules/wireguardと同じ対応)。
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'wait_lock() { for i in $(seq 1 60); do fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1 || return 0; sleep 5; done; return 1; }; for a in $(seq 1 20); do wait_lock; apt-get update && apt-get install -y knot && break; sleep 5; done'",
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S mkdir -p /var/lib/knot",
+      "bash /tmp/knot-sudo.sh bash -c 'wait_lock() { for i in $(seq 1 60); do fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1 || return 0; sleep 5; done; return 1; }; for a in $(seq 1 20); do wait_lock; apt-get update && apt-get install -y knot && break; sleep 5; done'",
+      "bash /tmp/knot-sudo.sh mkdir -p /var/lib/knot",
     ]
   }
 
@@ -86,7 +117,7 @@ resource "null_resource" "knot" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S cp /tmp/knot.conf /etc/knot/knot.conf",
+      "bash /tmp/knot-sudo.sh cp /tmp/knot.conf /etc/knot/knot.conf",
     ]
   }
 
@@ -95,14 +126,14 @@ resource "null_resource" "knot" {
     inline = concat(
       ["echo 'Deploying zone files...'"],
       [for zone_name, zone_content in var.zones :
-        "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'echo ${base64encode(zone_content)} | base64 -d > /var/lib/knot/${zone_name}.zone'"
+        "bash /tmp/knot-sudo.sh bash -c 'echo ${base64encode(zone_content)} | base64 -d > /var/lib/knot/${zone_name}.zone'"
       ]
     )
   }
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S chown -R knot:knot /var/lib/knot",
+      "bash /tmp/knot-sudo.sh chown -R knot:knot /var/lib/knot",
       # kigawa-net/infra#192: 認証DNSは静的Pod manifest
       # (/etc/kubernetes/manifests/knot.yaml、cznic/knot:latestコンテナ)として
       # ポート127.0.0.1:5353で稼働する設計で、このモジュールはそのPodが読む
@@ -116,9 +147,9 @@ resource "null_resource" "knot" {
       # 同じポートを取り合ってクラッシュループする障害が実際に発生した
       # (k8s2/k8s4で44〜47時間継続)。ホストネイティブ側は明示的に停止・
       # 無効化・maskし、静的Podのみがポートを保持するようにする。
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S systemctl stop knot.service || true",
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S systemctl disable knot.service || true",
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S systemctl mask knot.service || true",
+      "bash /tmp/knot-sudo.sh systemctl stop knot.service || true",
+      "bash /tmp/knot-sudo.sh systemctl disable knot.service || true",
+      "bash /tmp/knot-sudo.sh systemctl mask knot.service || true",
       "echo 'Knot config/zones deployed; host-native knot.service masked (static pod serves DNS)'",
     ]
   }
@@ -130,7 +161,7 @@ resource "null_resource" "knot" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/knot-zone-reload.sh",
+      "bash /tmp/knot-sudo.sh bash /tmp/knot-zone-reload.sh",
       "rm -f /tmp/knot-zone-reload.sh",
     ]
   }
@@ -140,4 +171,10 @@ resource "null_resource" "knot" {
       "rm -f /tmp/knot.conf",
     ]
   }
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.knot_secret_dir} bash /tmp/knot-secret-stage.sh clean; rm -f /tmp/knot-sudo.sh /tmp/knot-secret-stage.sh",
+    ]
+  }
+
 }
