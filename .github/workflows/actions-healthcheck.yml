@@ -1,5 +1,8 @@
 name: Actions Healthcheck
 
+permissions:
+  contents: read
+
 # GitHub Actions が run を開始できるかを確認するための最小 workflow。
 # 外部 action を使わず、ubuntu-latest で echo するだけ。concurrency も無い。
 on:
