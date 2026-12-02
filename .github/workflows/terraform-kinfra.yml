@@ -1,5 +1,8 @@
 name: Terraform (kinfra, experimental)
 
+permissions:
+  contents: read
+
 # workflow_dispatch限定。既存の.github/workflows/terraform-v2.ymlはそのまま維持し、
 # こちらはkinfraベースの新しいCIパスを手動実行で検証するためのもの。
 # 実モジュールでplan/applyの結果が既存run.sh方式と一致することを確認したのち、
