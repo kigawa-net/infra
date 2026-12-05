@@ -16,6 +16,19 @@ variable "account_id" {
   default     = "e9f30fd43ef4cc3d46050e34dad5c811"
 }
 
+variable "r2_tokens" {
+  description = "Terraform が発行する R2 API トークン (S3 資格情報) の定義。key=用途名、bucket=R2 バケット名"
+  type = map(object({
+    bucket = string
+  }))
+  default = {
+    # 全 Terraform モジュールの state が入るバケット (hardware/run.sh, platform/run.sh が使う)
+    terraform_state = { bucket = "infra" }
+    # etcd の定期スナップショット用 (hardware/modules/etcd-backup)
+    etcd_backup = { bucket = "etcd-backup" }
+  }
+}
+
 variable "access_admin_domains" {
   description = "Cloudflare Access で保護する tsuchitsunagu-admin のホスト (環境名 => ホスト名)"
   type        = map(string)
