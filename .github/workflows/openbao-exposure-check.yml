@@ -57,13 +57,18 @@ jobs:
               fail=1
             fi
 
-            code=$(timeout 8 curl -sS -m 7 -o /dev/null -w '%{http_code}' \
-              "http://${ip}:8200/" 2>/dev/null || true)
-            if [ -n "${code}" ] && [ "${code}" != "000" ]; then
-              echo "::error::${ip}:8200 が平文 HTTP で応答した(${code})"
-              fail=1
+            # TLS のリスナは平文の HTTP を受け取ると Go の 400
+            # ("Client sent an HTTP request to an HTTPS server.") で拒否する。
+            # それは「平文で応答した」ことにはならないので、応答本文で判定する。
+            plain=$(timeout 8 curl -sS -m 7 -i "http://${ip}:8200/" 2>/dev/null || true)
+            if [ -z "${plain}" ]; then
+              echo "ok: ${ip}:8200 は平文で応答しない(接続不可)"
+            elif printf '%s' "${plain}" | grep -q 'Client sent an HTTP request to an HTTPS server'; then
+              echo "ok: ${ip}:8200 は TLS のみ(平文は 400 で拒否される)"
             else
-              echo "ok: ${ip}:8200 は平文 HTTP で応答しない"
+              echo "::error::${ip}:8200 が平文 HTTP サーバとして応答した"
+              printf '%s' "${plain}" | head -5
+              fail=1
             fi
 
             mcode=$(timeout 8 curl -sk -m 7 -o /dev/null -w '%{http_code}' \
