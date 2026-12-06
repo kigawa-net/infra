@@ -52,11 +52,11 @@ docs/
 | 実行 | systemd unit `openbao.service`、専用ユーザー `openbao`、`NoNewPrivileges` / `ProtectSystem=strict` / `MemoryDenyWriteExecute` / `LimitCORE=0`、swap 無効(または暗号化。OpenBao 2.x は mlock をやめた) |
 | データ | ローカル SSD の `/var/lib/openbao`(Ceph・NFS 禁止)。単独ディスクの `ext4` |
 | Storage | `storage "raft"`(`node_id`、`retry_join` に他 2 ノードの TLS URL) |
-| Listener | `:8200`(API)・`:8201`(cluster)ともに `tls_min_version = "tls13"`。bind は **WireGuard IP とループバックのみ**(公開 IF に bind しない) |
+| Listener | `:8200`(API)は **WireGuard IP・ループバック・公開 IP** の 3 つ、`:8201`(cluster)は WireGuard IP とループバックのみ(公開 IF に bind しない)。ともに `tls_min_version = "tls13"` |
 | `api_addr` | `https://<fqdn>:8200`(`bao-0N.kigawa.net`。TLS の証明書の名前と合わせる) |
 | `cluster_addr` | WireGuard 上の固定 IP |
 | テレメトリ | `telemetry { unauthenticated_metrics_access = false }`。Prometheus は専用 token(`sys/metrics` read のみ)で scrape |
-| ホストFW | 8200: 認証済みクライアントの経路のみ / 8201: bao ノード間のみ / 22: 管理網のみ(全体設計 §3 の表どおり) |
+| ホストFW | `modules/host-hardening`(ufw)が管理。8200: overlay + **公開 IF(eth0。Web UI 用)** / 8201: bao ノード間のみ / 22: 管理網のみ |
 | ログ | journald → Loki。既存 `modules/journald-limit` を適用して肥大を防ぐ |
 | ロールバック | 既存 setup script と同じく `trap cleanup EXIT`。**ただし `/var/lib/openbao` は cleanup で消さない**(初期化後の誤削除防止。初回構築失敗時のみ明示フラグで消す) |
 
