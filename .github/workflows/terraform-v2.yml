@@ -32,6 +32,13 @@ on:
           - plan
           - apply
 
+# リポジトリの既定 GITHUB_TOKEN は read (default_workflow_permissions: read) のため、
+# PR への plan コメント (issues.* API) が "Resource not accessible by integration" で
+# 失敗していた。コメントだけに書き込みを許可する。
+permissions:
+  contents: read
+  pull-requests: write
+
 # apply(main への push と手動実行)の run は、1 つずつ直列に走らせる。R2 の state にはロックが無いので、
 # 並行して走ると、先の run の apply が終わる前の state で、あとの run が plan し、同じ変更を 2 度 apply する
 # (2026-10-29: #393・#397 のマージの apply が約 7 秒差で重なり、OpenBao が 2 度再起動して封印された。#414)。
