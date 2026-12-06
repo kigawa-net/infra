@@ -53,3 +53,36 @@ spec:
           annotations:
             summary: "Ceph の OSD が 20 分以上 down です: {{ $labels.ceph_daemon }}"
             description: "`kubectl -n kigawa-system-rook-ceph get pods | grep osd` と `ceph osd tree` を確認してください。ノードごと落ちている場合は mon の quorum も確認してください。"
+
+        # 2026-12-06 追加。HEALTH_WARN は `ceph_health_status >= 2` では拾えず、
+        # nearfull/full で書き込みが拒否されるまで無反応だった（S3 の音声保存と MariaDB の
+        # RBD が同時に止まる）。既定レシオ nearfull=0.85 / full=0.95 をそのまま閾値にする。
+        # バックフィルも nearfull で止まるため、リカバリ中の停滞の兆候でもある。
+        - alert: CephOSDNearFull
+          expr: ceph_osd_stat_bytes_used / ceph_osd_stat_bytes >= 0.85
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ceph の OSD が 30 分以上 nearfull です: {{ $labels.ceph_daemon }}"
+            description: "`ceph osd df` で使用率と空きを確認。OSD full に近づくと書き込みが拒否され、vorelis の音声保存と DB が止まります。バックフィルも止まるためリカバリが進まず、他 OSD への再バランス（`ceph osd reweight-by-utilization`）や容量追加を検討してください。"
+
+        # full に達すると Ceph は書き込みを拒否する（ENOSPC）。既存 PG のみ読み取り可。
+        - alert: CephOSDFull
+          expr: ceph_osd_stat_bytes_used / ceph_osd_stat_bytes >= 0.95
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Ceph の OSD が full です: {{ $labels.ceph_daemon }}"
+            description: "`ceph osd df` を確認し、すぐに空きを作るか容量を追加してください。full では書き込みが拒否され、S3（RGW）への録音保存と MariaDB（RBD）の書き込みが失敗します。"
+
+        # クラスタ全体の使用率。OSD 個別の偏りは上の2つで拾い、こちらは素の容量枯渇を見る。
+        - alert: CephClusterNearFull
+          expr: ceph_cluster_total_used_raw_bytes / ceph_cluster_total_bytes >= 0.85
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ceph クラスタ全体が 30 分以上 nearfull です ({{ $value | humanizePercentage }})"
+            description: "`ceph df` で使用量を確認してください。全 OSD が詰まると new placement groups を作れず、データ追加が失敗します。"
