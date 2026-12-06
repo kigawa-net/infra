@@ -102,6 +102,20 @@ update_hosts() {
   fi
 }
 
+# cloud-init が /etc/hosts を再生成すると、管理ブロックが消える(2026-11-17 に bao-03 で発生し、
+# 再起動後に raft の名前解決が壊れた)。manage_etc_hosts を false にして、cloud-init に書かせない。
+persist_etc_hosts() {
+  local d="$root/etc/cloud/cloud.cfg.d"
+  local f="$d/99-openbao-manage-etc-hosts.cfg"
+  local want='# openbao-node が /etc/hosts の管理ブロックを書くため、cloud-init に上書きさせない(terraform 管理)
+manage_etc_hosts: false'
+  mkdir -p "$d" || die "$d を作れません"
+  if ! printf '%s\n' "$want" | cmp -s - "$f" 2>/dev/null; then
+    printf '%s\n' "$want" > "$f" || die "$f を書けません"
+    chmod 0644 "$f"
+  fi
+}
+
 [ -e "$unit" ] && unit_existed=1
 [ -e "$etc/openbao.hcl" ] && config_existed=1
 if systemctl is-active --quiet openbao 2>/dev/null; then was_active=1; fi
@@ -137,6 +151,7 @@ place "$STAGE_DIR/cloudflare.ini" "$le/cloudflare.ini" 0600 root:root || true
 
 # 5. /etc/hosts: 自分と他ノードの fqdn を、WireGuard の IP に向ける(公開 DNS には A レコードを置かない)
 update_hosts
+persist_etc_hosts
 
 # 6. TLS 証明書: ノード自身が Let's Encrypt から発行する(DNS-01 / Cloudflare)。
 # 既にあれば発行しない。ただし staging と本番を切り替えたときは、発行し直す。
