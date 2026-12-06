@@ -1,0 +1,90 @@
+# OpenBao Phase 2 ロールアウト手順
+
+2026-12-06、issue #469。設計は [`openbao-phase2-auth-design.md`](openbao-phase2-auth-design.md)、
+実装の一部（`auth/jwt-github` と Role / Policy の IaC）は
+[`../platform/openbao-config/`](../platform/openbao-config/) にある。本書は**実機に触れる順番と確認**を書く。
+
+## 0. 現状（2026-12-06 実測）
+
+| 項目 | 状態 |
+|---|---|
+| 8200 の公開 listener | **意図的に公開**（Forgejo PR #20）。`host-hardening` の `tcp_ports_on_public_interface` が ufw を許可、`openbao.hcl.tpl` が `${host}:8200` を描く |
+| DNS | `bao-02.kigawa.net` / `bao-03.kigawa.net` に A 記録（**proxied なし**）。`bao.kigawa.net` は**未作成**（Access 用の新規ホスト名なので既存に影響しない） |
+| Cloudflare Access / Tunnel | アプリ0件・トンネル0件・Service Token 0件。API トークンは読み取り（access/apps、cfd_tunnel、access/service_tokens）が通ることを確認済み。**作成権限は未確認** |
+| OpenBao の管理者 | root token は初期設定後に失効済み（設計どおり）。管理者は `auth/oidc-google` 経由 = **人間がログインして短命 token を取る**。break-glass は Unseal 鍵保持者3名の `generate-root` |
+| CI 認証の IaC | `platform/openbao-config/`（jwt-github + Role + Policy）。**適用は未実施**（上記の管理者 token が要る） |
+| 作業端末の bws | `~/.profile` の `BWS_ACCESS_TOKEN` が `invalid_client`（無効）。CI 側の secret は有効（plan が通っている）。ローカルで BWS が要る作業はトークンの更新が先 |
+
+## 1. 入口を作る（Cloudflare 側。OpenBao の管理者 token は不要）
+
+1. **Service Token を発行**（`POST /accounts/<id>/access/service_tokens`）。値は GitHub の
+   Repository Secrets に1つだけ置く。組織共通・ローテーション可能（設計 §1）。
+2. **Access アプリを `bao.kigawa.net` で作成**。ポリシーは (a) CI 用 Service Token、
+   (b) 人間用 Google SSO。既定 deny。Google IdP が未設定なら (b) は後回しにできる
+   （(a) だけでも CI は動く。人間の UI は一旦直 IP のまま）。
+3. **Tunnel を1本作り、connector を bao-02 / bao-03 の2台に置く**。
+   - origin: `https://127.0.0.1:8200`、`originRequest.originServerName` は各ノードの FQDN
+     （証明書の SAN と一致させる。`bao-02.kigawa.net` / `bao-03.kigawa.net`）
+   - `cloudflared` は systemd で。Terraform で置くなら `hardware/modules/` に新設し、
+     **1台ずつ**適用して疎通を確認してから次へ（OpenBao と同じカナリア順）。
+4. DNS に `CNAME bao.kigawa.net → <tunnel-id>.cfargotunnel.com`（proxied）を**最後に**足す。
+   足すまで既存の経路（直 IP / `bao-02.kigawa.net`）は一切変わらない。
+5. Cloudflare 側で tunnel の health check を設定し、Sealed / 停止したノードへ流さない。
+
+**確認**: `curl --resolve bao.kigawa.net:443:<Cloudflare IP> https://bao.kigawa.net/ui/` が
+Service Token なしでは 403（Access が拒否）、付けると 200。
+詳細な疎通は `docs/ingress-routing.md` の「外部の経路」に従う。
+
+## 2. JWT 認証を入れる（`platform/openbao-config`）
+
+人間が管理者 token で適用する（README「適用は人間だけ」参照）。
+
+```bash
+read -rs BAO_TOKEN; export BAO_TOKEN
+export VAULT_ADDR=https://bao-02.kigawa.net:8200
+export VAULT_TOKEN="$BAO_TOKEN"
+./platform/run.sh openbao-config init
+./platform/run.sh openbao-config plan    # jwt-github backend / policy / role の追加だけであることを確認
+./platform/run.sh openbao-config apply
+unset BAO_TOKEN VAULT_TOKEN
+```
+
+初回は `hashicorp/vault` provider が OpenBao 2.7 で動くかを plan で確かめる（§0 の注意）。
+
+### self-test（設計 §7 3.）
+
+`kigawa-net/infra` の canary Role（`infra-main`）だけ入れてある。ワークフローで次を確認する:
+
+1. `permissions: id-token: write` 付きの workflow で
+   `ACTIONS_ID_TOKEN_REQUEST_URL` + `audience=bao.kigawa.net` から JWT を取り、
+   `POST /v1/auth/jwt-github/login` で login する → 200 で自己の policy が付く。
+2. `kv/data/ci/infra/main/*` を読める（値は人間が置いた canary）。
+3. **拒否テスト**: 他 repo（`kv/data/ci/recl/main/x`）を読もうとして 403、
+   `sys/*` も 403。ここで弾けなければ `bound_claims` の設定を疑う。
+
+## 3. シークレットを置く（人間）
+
+`kv/data/ci/<repo>/<ref>/<name>` に書く。書き込みは管理者だけ（CI の書込 Policy は作らない）。
+まず canary（ダミー値）を `kv/data/ci/infra/main/` に置く。
+
+## 4. CI を切り替える（recl #77 から順に）
+
+1. 対象リポジトリの `ci_roles` に Role を足して apply（`platform/openbao-config/README.md`）。
+2. workflow を `id-token: write` + JWT login に書き換える。
+3. 動作確認後、GitHub Repository Secrets から旧シークレットを**削除**する（削除が最後）。
+
+## 5. 監視と受け入れ条件
+
+- `auth/jwt-github` の login 失敗の急増、token 発行数（設計 §2）。
+- OpenBao の Sealed（最重要、既存の sealed alert が担当）。
+- Access / Tunnel の停止（外部経路が止まる。復旧は WireGuard 経由）。
+- 受け入れ条件は設計 §8 の対応表をそのまま使う。
+
+## ロールバック
+
+- **JWT 認証**: `vault_jwt_auth_backend_role` / `vault_policy` を消してから
+  `vault_jwt_auth_backend` を消す（backend を先に消すと role が残って apply が失敗する）。
+  既存の CI はまだ GitHub Secrets 経由なので、切り替える前なら影響なし。
+- **入口**: DNS の CNAME を消せば直 IP の経路に戻る。Tunnel / Access アプリは残しておいてよい。
+- **public listener**: 現状は意図的に公開。閉じる場合は
+  [`openbao-public-listener-removal.md`](openbao-public-listener-removal.md)（現状は適用しない旨を冒頭に書いた）。
