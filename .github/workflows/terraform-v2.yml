@@ -59,7 +59,8 @@ jobs:
           fetch-depth: 0
 
       - name: Install jq
-        run: apt-get update -q && apt-get install -y -q jq
+        # ubuntu-latest は root 以外で動くので sudo が要る(terraform-kinfra.yml と同じ)
+        run: sudo apt-get update -q && sudo apt-get install -y -q jq
 
       - name: zone 生成物の一致確認
         run: |
@@ -224,7 +225,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install dependencies
-        run: apt-get update -q && apt-get install -y -q jq unzip curl
+        run: sudo apt-get update -q && sudo apt-get install -y -q jq unzip curl
 
       # version 固定 + checksum 検証(#190)。以前は releases API から
       # 「最新の bws-v*」を動的に解決していた。
