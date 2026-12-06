@@ -37,7 +37,7 @@ render() { # $1=名前 $2...=terraform の -var
     hashicorp/terraform:1.6 console -no-color \
     -var host=h -var ssh_user=u -var ssh_private_key=k -var sudo_password=p \
     -var wireguard_address=172.31.252.6/30 -var server_public_key=OH5QiXaMfpmH8nHVU1Onnfom4BZcq4zx5Ux6R6R4LR0= \
-    "$@" > "$T/$name.raw" 2> "$T/$name.err" || { echo "terraform console が失敗しました($name)"; cat "$T/$name.err"; return 1; }
+    "$@" > "$T/$name.raw" 2> "$T/$name.err" || { fail=$((fail + 1)); echo "FAIL - terraform console が失敗しました($name)"; cat "$T/$name.err"; return 1; }
   # console は、複数行の文字列を <<EOT ... EOT で出す。外側の 2 行を除く
   sed -e '1d' -e '$d' "$T/$name.raw" > "$T/$name.sh"
 }
