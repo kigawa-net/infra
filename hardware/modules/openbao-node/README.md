@@ -20,7 +20,7 @@ OpenBao のノード(raft の voter 1 台)を、SSH provisioner で構築する 
 2. 専用ユーザー `openbao`(system、ログイン不可)、`/var/lib/openbao`(0700、ローカルの ext4 を想定)、`/etc/openbao`。
 3. **TLS の証明書は、ノード自身が certbot で発行・更新する**(Let's Encrypt、DNS-01 / Cloudflare)。詳細は下の「TLS」を参照。秘密鍵は Terraform を通らない。
 4. `/etc/hosts` に、自分と他ノードの fqdn を WireGuard の IP で載せる(管理ブロック。内容が同じなら書き換えない)。
-5. `openbao.hcl`(raft、retry_join は FQDN、listener 8200/8201 を WireGuard IP と loopback のみ、`tls_min_version = "tls13"`、telemetry の認証必須、ui 有効)と `openbao.service` を置く。
+5. `openbao.hcl`(raft、retry_join は FQDN、listener 8200 を **WireGuard IP・loopback・公開 IP** の 3 つ、cluster(8201) は公開 IF に bind しない、`tls_min_version = "tls13"`、telemetry の認証必須、ui 有効)と `openbao.service` を置く。
 6. `systemctl enable --now`。設定・unit が変わったら再起動。**証明書の更新は deploy hook が `systemctl reload`(SIGHUP)で反映する**。OpenBao は、証明書が配置されてから起動する。
 
 ## TLS(Let's Encrypt、DNS-01)
@@ -92,14 +92,20 @@ Shamir 手動 Unseal 運用では、VPS の再起動などで Sealed になる�
 
 ## ネットワーク・ファイアウォール(この module の対象外)
 
-この repo には、ホストの FW を一括で管理する仕組みが無い(`k8s4` のように個別に iptables を書いているだけ)。そのため、この module では FW を設定しない。運用では、次の制限を別途入れること(全体設計 §2 の表どおり)。
+この module は FW を設定しない。FW は `modules/host-hardening`(sshd・ufw)と `modules/easytier`
+(overlay からの受信)が、呼び出し側(bao-02 / bao-03)の変数で入れる。現在の状態:
 
-- 8200(API): 認証済みクライアントの経路だけ。
-- 8201(cluster): bao ノード同士の WireGuard アドレスだけ。
-- 22(SSH): 管理網だけ。
-- WireGuard の AllowedIPs は、bao 用の /32 だけを個別ピアに割り当てる(同一 AllowedIPs を複数ピアに割り当てない。issue #121)。
+- **8200(API)**:
+  - WireGuard / EasyTier の overlay から(raft 用。`tcp_ports_on_wireguard`、`overlay_ufw`)
+  - **公開 IF(eth0)から** — Web UI(`https://<公開IP>:8200/ui/`)を外部のブラウザから開けるようにする。
+    `host-hardening` の `public_interface = "eth0"` / `tcp_ports_on_public_interface = [8200]` が管理する
+- **8201(cluster)**: bao ノード同士の overlay のみ。**公開 IF からは許可しない**(listener も公開 IF に
+  `cluster_address` を割り当てていない)
+- **22(SSH)**: 既定で拒否 + 鍵認証のみ(公開のまま許可。GitHub-hosted runner は送信元を絞れないため)
+- WireGuard の AllowedIPs は、bao 用の /32 だけを個別ピアに割り当てる(同一 AllowedIPs を複数ピアに割り当てない。issue #121)
 
-8200/8201 は WireGuard と loopback にだけ bind する(公開 IF には bind しない)ので、FW が無くても公開 IF からは届かない。
+API は `tls_min_version = "tls13"` とトークン認証。公開 IF から開けるのは Web UI のログイン画面だけで、
+データを読むには認証が要る(`telemetry` も認証必須)。
 
 ## テスト
 

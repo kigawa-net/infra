@@ -13,7 +13,7 @@ terraform {
 #   - 初期化(bao operator init)と unseal は、この module の対象外(手動、別手順)。鍵・root token はどこにも保存しない。
 #   - TLS の証明書・秘密鍵は、この module を通らない。ノード自身が certbot で Let's Encrypt から発行・更新する
 #     (DNS-01 / Cloudflare)。Terraform が渡すのは Cloudflare の API トークンだけ(README を参照)。
-#   - ホストの FW(8200 / 8201 / 22 の制限)は、この module では扱わない。README を参照。
+#   - ホストの FW(8200 / 8201 / 22 の制限)は、この module では扱わない(呼び出し側の modules/host-hardening が ufw を入れる)。README を参照。
 #   - 証明書の更新は deploy hook が SIGHUP で再読込する。設定・unit の変更は再起動する。
 
 locals {
