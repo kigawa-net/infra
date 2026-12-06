@@ -3,14 +3,15 @@
 #
 #   ./scripts/r2-token-sync.sh terraform_state
 #   ./scripts/r2-token-sync.sh terraform_state --bws      # BWS の backend 用 secret も更新
-#   ./scripts/r2-token-sync.sh etcd_backup --profile etcd-backup
+#   ./scripts/r2-token-sync.sh etcd_backup --profile etcd-backup --bws
 #
 # 何をするか:
 #   1. hardware/cloudflare の output `r2_tokens` から指定キーの Access Key ID / Secret Access Key を取る
 #   2. ~/.aws/credentials の [<profile>] を書き換える (既定 r2。既存ファイルは .bak に退避)
-#   3. --bws を付けたときだけ、BWS の backend 用 secret (hardware/run.sh と同じ ID) も更新する
+#   3. --bws を付けたときだけ、下の case に列挙した対応する BWS secret も更新する
 #   4. terraform_state のときは、新しい資格情報で state が読めることを確認する
 #      失敗したら ~/.aws/credentials を元に戻して異常終了する
+#      (etcd_backup は S3 に書けることを手で確認する。bucket のオブジェクト PUT/GET/DELETE が通れば可)
 #
 # 前提:
 #   - hardware/cloudflare の state を読める資格情報があること
@@ -37,11 +38,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# hardware/run.sh が使っている backend 用 secret の ID
+# 各キーに対応する BWS secret の ID。
+#   terraform_state: hardware/run.sh / platform/run.sh が backend 用に読む
+#   etcd_backup:     hardware/k8s2 の etcd_backup_r2_* (variables.tf の既定値)
 case "$key" in
   terraform_state)
     bws_access_key_id_secret="eb5eb0e8-2a4a-4398-a756-b37000d87d64"
     bws_secret_key_secret="c39086cc-e112-40eb-b19f-b37000d89090"
+    ;;
+  etcd_backup)
+    bws_access_key_id_secret="dcb5a742-001d-4b04-9581-b4dd00263c30"
+    bws_secret_key_secret="c4779430-503a-4cc0-b4fd-b4dd00263d66"
     ;;
   *)
     bws_access_key_id_secret=""
@@ -120,14 +127,18 @@ fi
 
 if [ "$use_bws" -eq 1 ]; then
   if [ -z "$bws_access_key_id_secret" ]; then
-    echo "r2-token-sync: $key に対応する BWS secret の ID が未定義。--bws は terraform_state のみ対応" >&2
+    echo "r2-token-sync: $key に対応する BWS secret の ID が未定義 (--bws は terraform_state / etcd_backup に対応)" >&2
     exit 1
   fi
   if [ -z "${BWS_ACCESS_TOKEN:-}" ]; then
     echo "r2-token-sync: --bws には BWS_ACCESS_TOKEN が必要 (例: export BWS_ACCESS_TOKEN=\$(cat ~/.bws_token))" >&2
     exit 1
   fi
+  if ! command -v bws >/dev/null 2>&1; then
+    echo "r2-token-sync: bws が PATH に無い (例: export PATH=\"\$HOME/.local/bin:\$PATH\")" >&2
+    exit 1
+  fi
   bws secret edit "$bws_access_key_id_secret" --value "$access_key_id" --output none
   bws secret edit "$bws_secret_key_secret" --value "$secret_access_key" --output none
-  echo "ok: BWS の backend 用 secret を更新した (hardware/run.sh / platform/run.sh が使う)"
+  echo "ok: BWS の $key 用 secret を更新した"
 fi

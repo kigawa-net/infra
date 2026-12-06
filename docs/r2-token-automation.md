@@ -67,14 +67,19 @@ Terraform の出力は sensitive なので、表示せずに利用側へ反映�
 export BWS_ACCESS_TOKEN="$(cat ~/.bws_token)"
 ./scripts/r2-token-sync.sh terraform_state --bws
 
-# etcd-backup 用 (BWS の ID は hardware/k8s2 の変数で渡しているので、必要なら別途更新)
-./scripts/r2-token-sync.sh etcd_backup --profile etcd-backup
+# etcd-backup 用 (hardware/k8s2 が読む BWS の secret も更新)
+./scripts/r2-token-sync.sh etcd_backup --profile etcd-backup --bws
 ```
 
-BWS の ID (backend 用):
+BWS の ID:
 
-- Access Key ID: `eb5eb0e8-2a4a-4398-a756-b37000d87d64`
-- Secret Access Key: `c39086cc-e112-40eb-b19f-b37000d89090`
+| 用途 | Access Key ID | Secret Access Key | 読み手 |
+| --- | --- | --- | --- |
+| `terraform_state` | `eb5eb0e8-2a4a-4398-a756-b37000d87d64` | `c39086cc-e112-40eb-b19f-b37000d89090` | `hardware/run.sh`, `platform/run.sh` |
+| `etcd_backup` | `dcb5a742-001d-4b04-9581-b4dd00263c30` | `c4779430-503a-4cc0-b4fd-b4dd00263d66` | `hardware/k8s2` (`etcd_backup_r2_*`) |
+
+`etcd_backup` は BWS の値を変えても、次の `hardware/k8s2` の apply までノードの
+`/etc/etcd-backup/env` は旧キーのまま (両方有効な間は無停止)。apply で新キーが配られる。
 
 ## ローテーション
 
