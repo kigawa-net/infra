@@ -5,6 +5,8 @@
 #   sshd_config.d は先に読まれた値が勝つ(first-match)ことを使って、00- で上書きする。
 # - ufw: 受信は既定で拒否。ssh は公開のまま(CI の GitHub-hosted runner は送信元を絞れない)、
 #   WireGuard のハブからの UDP、wireguard_interface 上の指定 tcp ポートだけ許可する。
+#   public_interface に指定したインターフェースからは tcp_ports_on_public_interface も許可する
+#   (OpenBao の Web UI を外部のブラウザから開けるようにするため。cluster 用の 8201 は含めない)。
 #
 # ロックアウトを避けるため: sshd は `sshd -t` と有効な設定の確認に通ってから reload し、
 # ufw は ssh を許可してから有効にする。失敗したら drop-in を戻す。
@@ -24,6 +26,26 @@ locals {
       "ufw allow in on ${ifc} proto tcp to any port ${p} comment 'openbao ${p} (${ifc})'"
     ]
   ]))
+
+  # 公開インターフェース(eth0 など)から入れるだけの許可。OpenBao の Web UI(8200)を
+  # 外部のブラウザから開けるようにするため。cluster 用の 8201 はここに含めない
+  # (cluster アドレスは overlay/wg のみでいい)。
+  ufw_public_rules = var.public_interface == "" ? "" : join("\n", [
+    for p in var.tcp_ports_on_public_interface :
+    "ufw allow in on ${var.public_interface} proto tcp to any port ${p} comment 'openbao ${p} (${var.public_interface})'"
+  ])
+
+  # 上と同じコメントなのにインターフェースが限定されていないルール(手動で入れた古いもの)を
+  # 消す。消さないと、宣言どおりの `on eth0` ルールと重複し、ノード側に Terraform で再現できない
+  # 差分が残る。番号の大きい方から消す(消すと番号が詰まるため)。
+  ufw_public_cleanup = var.public_interface == "" ? "" : <<-SCRIPT
+      ufw status numbered | awk -F'[][]' -v ifc='${var.public_interface}' \
+        '$0 ~ ("# openbao [0-9]+ \\(" ifc "\\)") && $0 !~ ("on " ifc) {n=$2; gsub(/ /,"",n); print n}' |
+        sort -rn | while read -r n; do
+          [ -n "$n" ] || continue
+          ufw --force delete "$n" || true
+        done
+    SCRIPT
 
   # remote-exec の inline は dash で動いてしまうため、シバン付きのスクリプトを bash で明示的に実行する(journald-limit と同じ理由)。
   setup_script = <<-SCRIPT
@@ -67,6 +89,8 @@ locals {
     ufw allow ${var.ssh_port}/tcp comment 'ssh'
     ufw allow from ${var.wireguard_hub_address} proto udp comment 'wireguard hub'
     ${local.ufw_wg_rules}
+    ${local.ufw_public_cleanup}
+    ${local.ufw_public_rules}
     ufw --force enable
 
     echo "host-hardening: 完了"
@@ -83,6 +107,8 @@ resource "null_resource" "host_hardening" {
     wireguard_hub_address  = var.wireguard_hub_address
     tcp_ports_on_wireguard = join(",", var.tcp_ports_on_wireguard)
     extra_interfaces       = join(",", var.extra_interfaces)
+    public_interface       = var.public_interface
+    tcp_ports_on_public    = join(",", var.tcp_ports_on_public_interface)
     sshd_dropin_hash       = sha256(local.sshd_dropin)
     setup_script_hash      = sha256(local.setup_script)
   }
