@@ -225,6 +225,10 @@ module "host_hardening" {
   tcp_ports_on_wireguard = [8200, 8201]
   # EasyTier のオーバーレイ(tun0)でも通す。Raft を、ハブを通らない経路に切り替えられるようにする(docs/openbao-implementation-design.md「Raft の経路」)
   extra_interfaces = ["tun0"]
+  # 公開 IP のインターフェースからは Web UI(8200)だけ許可する(外部のブラウザから /ui/ を開くため)。
+  # cluster 用の 8201 はここに入れない。
+  public_interface              = "eth0"
+  tcp_ports_on_public_interface = [8200]
 }
 
 # EasyTier のネットワーク Secret(bws から読む。空なら止める)

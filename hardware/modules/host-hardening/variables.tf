@@ -44,3 +44,15 @@ variable "extra_interfaces" {
   type        = list(string)
   default     = []
 }
+
+variable "public_interface" {
+  description = "外部からサービスにアクセスさせるインターフェース名(例: eth0)。tcp_ports_on_public_interface を、このインターフェースからの受信だけ許可する。空文字なら何もしない"
+  type        = string
+  default     = ""
+}
+
+variable "tcp_ports_on_public_interface" {
+  description = "public_interface 上の受信だけ許可する tcp ポート(OpenBao の Web UI など)。public_interface が空なら無視される。cluster 用のポートはここに入れないこと"
+  type        = list(number)
+  default     = []
+}
