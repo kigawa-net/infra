@@ -1,0 +1,32 @@
+name: Public port audit
+
+# 公開 IP で、想定外の管理ポートが開いていないかを毎日確認する。
+# ufw / listener の設定が戻って OpenBao などが露出したら fail する。
+# 秘密は使わない。対象は自分の管理下の固定 IP のみ。
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  # schedule が発火しない環境があるため、main への push でも同じ検査を走らせる(#469)。
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/audit-public-ports.py
+      - .github/workflows/public-port-audit.yml
+
+concurrency:
+  group: public-port-audit
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: 公開ポートの監査
+        run: python3 scripts/audit-public-ports.py

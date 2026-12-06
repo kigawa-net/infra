@@ -1,0 +1,81 @@
+name: OpenBao exposure check
+
+# OpenBao の公開インターフェースが、意図した形のまま保たれているかを確認する。
+# 2026-12-06(Forgejo PR #20)から、8200 は公開インターフェース用の listener を
+# Terraform 管理下に置き、ブラウザから https://<公開 IP>:8200/ui/ に到達できる
+# 状態が正(#469 の Phase 2 設計の「WireGuard 内のみ」からは変更された)。
+# そこで確認するのは:
+#   1. 8201(Raft / cluster)が外部から開いていないこと
+#   2. 8200 が TLS だけで、証明書の名前検証が通ること(平文 HTTP で応答しないこと)
+#   3. metrics が認証なしで読めないこと
+# 秘密は使わない。対象は自分の管理下の固定 IP のみ。
+on:
+  schedule:
+    - cron: "17 * * * *"
+  # schedule が発火しない環境があるため、main への push でも同じ検査を走らせる(#469)。
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/openbao-exposure-check.yml
+
+concurrency:
+  group: openbao-exposure-check
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  exposure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 8201 / 平文 HTTP / 認証なし metrics を検査
+        run: |
+          set -u
+          fail=0
+
+          check_node() {
+            ip=$1
+            fqdn=$2
+
+            if timeout 8 bash -c "</dev/tcp/${ip}/8201" 2>/dev/null; then
+              echo "::error::${ip}:8201 (Raft) に外部から接続できた"
+              fail=1
+            else
+              echo "ok: ${ip}:8201 は外部から接続できない"
+            fi
+
+            verify=$(echo | timeout 10 openssl s_client \
+              -connect "${ip}:8200" -servername "${fqdn}" -verify_hostname "${fqdn}" 2>&1 || true)
+            if printf '%s' "${verify}" | grep -q 'Verify return code: 0'; then
+              echo "ok: ${ip}:8200 は TLS で、証明書の名前(${fqdn})が検証される"
+            else
+              echo "::error::${ip}:8200 の証明書の名前検証が通らない"
+              fail=1
+            fi
+
+            code=$(timeout 8 curl -sS -m 7 -o /dev/null -w '%{http_code}' \
+              "http://${ip}:8200/" 2>/dev/null || true)
+            if [ -n "${code}" ] && [ "${code}" != "000" ]; then
+              echo "::error::${ip}:8200 が平文 HTTP で応答した(${code})"
+              fail=1
+            else
+              echo "ok: ${ip}:8200 は平文 HTTP で応答しない"
+            fi
+
+            mcode=$(timeout 8 curl -sk -m 7 -o /dev/null -w '%{http_code}' \
+              "https://${ip}:8200/v1/sys/metrics" 2>/dev/null || true)
+            if [ "${mcode}" = "200" ]; then
+              echo "::error::${ip} の metrics が認証なしで読めた"
+              fail=1
+            else
+              echo "ok: ${ip} の metrics は認証なしで読めない(${mcode:-なし})"
+            fi
+          }
+
+          check_node 207.231.111.196 bao-02.kigawa.net
+          check_node 143.203.220.195 bao-03.kigawa.net
+          exit "${fail}"

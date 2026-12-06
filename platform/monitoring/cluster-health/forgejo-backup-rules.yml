@@ -1,0 +1,82 @@
+---
+# Forgejo / step-ca の日次バックアップ(kigawa01/k8s-system の rook/backup/、CronJob forgejo-backup)の監視。
+# 指標は kube-state-metrics の CronJob / Job の指標。通知は、既存の Alertmanager の経路(severity ごとの receiver)に乗る。
+# 手動実行のジョブ(forgejo-backup-first3 など)は、名前にタイムスタンプが無いので対象にしない。
+# 手順は kigawa-net/infra の docs/forgejo-restore.md を参照。
+# PromQL の単体テストは prometheus/tests/ にある(run-forgejo-backup-tests.sh)。式を変えたら必ず実行する。
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: forgejo-backup-rules
+  namespace: prometheus
+  labels:
+    release: prometheus-helm
+spec:
+  groups:
+    - name: forgejo-backup
+      interval: 1m
+      rules:
+        # 毎日 1 回(03:00)なので、36 時間を超えたら、少なくとも 1 回は、成功していない。
+        # CronJob が停止(suspend)されている間は、出さない(意図した停止)。
+        # 成功の指標が一度も無い場合は、ForgejoBackupNeverSucceeded が見る(この式は、成功が一度でもあった後だけ対象)。
+        - alert: ForgejoBackupStale
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"} > 36 * 3600)
+            and on(namespace, cronjob)
+            (kube_cronjob_spec_suspend{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"} == 0)
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Forgejo のバックアップが 36 時間以上成功していません"
+            description: "forgejo-backup の最後の成功から 36 時間以上経っています。`kubectl -n kigawa-system-rook-ceph get jobs,cronjob` と、直近のジョブのログ、`forgejo-backup` の Secret、Ceph の health、R2 への接続を確認してください。手順は kigawa-net/infra の docs/forgejo-restore.md を参照。"
+
+        # 作成から 30 時間を過ぎても、一度も成功していない。初回の実行(03:00)が、作成が 03:00 の直後だと翌日になり、
+        # その後ジョブの最大 2 回分を足すので、30 時間を猶予にする。
+        # 作成の指標はあるのに、成功の指標が無い、の組み合わせ。CronJob が無い場合は ForgejoBackupMissing の方。
+        - alert: ForgejoBackupNeverSucceeded
+          expr: |
+            (time() - kube_cronjob_created{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"} > 30 * 3600)
+            unless on(namespace, cronjob)
+            kube_cronjob_status_last_successful_time{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"}
+            and on(namespace, cronjob)
+            (kube_cronjob_spec_suspend{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"} == 0)
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Forgejo のバックアップが、作成から 30 時間以上、一度も成功していません"
+            description: "forgejo-backup は作成から 30 時間以上経ちましたが、まだ一度も成功していません。`kubectl -n kigawa-system-rook-ceph get jobs,cronjob` と、直近のジョブのログ、`forgejo-backup` の Secret、Ceph の health、R2 への接続を確認してください。手順は kigawa-net/infra の docs/forgejo-restore.md を参照。"
+
+        # CronJob が消えた(意図しない削除、ArgoCD の同期崩れ)。指標が無くなるので、静的な対象で absent を見る。
+        # 意図した削除では誤報になりうるので、severity は warning、for は 1 時間で緩和する。
+        # 注意: kube-state-metrics 自体が止まっても、この指標は無くなる(その場合も、このアラートが出る)。
+        # 意図的に削除した場合は、このアラートを silence する(対象の CronJob を GitOps で戻すまで)。
+        - alert: ForgejoBackupMissing
+          expr: absent(kube_cronjob_created{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"})
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Forgejo のバックアップの CronJob(forgejo-backup)が見つかりません"
+            description: "namespace kigawa-system-rook-ceph に CronJob forgejo-backup の指標がありません。CronJob が削除されたか、kube-state-metrics が止まっています。意図した削除なら silence してください。rook/backup/(kigawa01/k8s-system)を ArgoCD で戻してください。"
+
+        # バックアップのジョブが失敗している。過去の失敗が履歴に残るだけでは発火しない。
+        # 「最後の成功より後に作られた Job が失敗している」の条件。後続の成功で解消し、失敗が続く間は発火する。
+        # 成功が一度も無ければ、0 と比べる。
+        - alert: ForgejoBackupJobFailed
+          expr: |
+            max by (namespace, job_name) (kube_job_status_failed{namespace="kigawa-system-rook-ceph", job_name=~"forgejo-backup-[0-9]+"} > 0)
+            and on(namespace, job_name)
+            (
+              kube_job_created{namespace="kigawa-system-rook-ceph", job_name=~"forgejo-backup-[0-9]+"}
+              > scalar(max(kube_cronjob_status_last_successful_time{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"}) or vector(0))
+            )
+            and on(namespace)
+            (kube_cronjob_spec_suspend{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"} == 0)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Forgejo のバックアップのジョブが失敗しています: {{ $labels.job_name }}"
+            description: "ジョブ {{ $labels.job_name }} が失敗したまま、その後の成功がありません。`kubectl -n kigawa-system-rook-ceph logs job/{{ $labels.job_name }}` を確認してください(RBD スナップショット、rbd export の空き、restic の R2 接続、Ceph の health など)。後続のバックアップが成功すれば、このアラートは自動で解消します。"
