@@ -249,6 +249,8 @@ check "bao バイナリが配置される" 1 "$(exists "$sb/root/usr/local/bin/b
 check "apt で certbot と cloudflare プラグインを入れる(初回のみ)" 1 "$(grep -c '^apt-get install .*certbot python3-certbot-dns-cloudflare' "$calls")"
 check "apt は DEBIAN_FRONTEND=noninteractive" 2 "$(grep -c 'DF=noninteractive' "$calls")"
 check "cloudflare.ini は 0600" 600 "$(stat -c %a "$sb/root/etc/letsencrypt/cloudflare.ini" 2>/dev/null)"
+check "cloud-init の manage_etc_hosts を無効にする" 1 "$(grep -c '^manage_etc_hosts: false$' "$sb/root/etc/cloud/cloud.cfg.d/99-openbao-manage-etc-hosts.cfg" 2>/dev/null)"
+check "cloud-init 設定は 0644" 644 "$(stat -c '%a' "$sb/root/etc/cloud/cloud.cfg.d/99-openbao-manage-etc-hosts.cfg" 2>/dev/null)"
 check "cloudflare.ini の中身はトークン 1 行" 1 "$(grep -c "^dns_cloudflare_api_token = $TOKEN_VALUE\$" "$sb/root/etc/letsencrypt/cloudflare.ini" 2>/dev/null)"
 check "証明書を発行する(初回)" 1 "$(grep -c '^certbot certonly' "$calls")"
 check "certonly は dns-cloudflare・資格情報・fqdn・非対話" 1 "$(grep -c "^certbot certonly --dns-cloudflare --dns-cloudflare-credentials $sb/root/etc/letsencrypt/cloudflare.ini -d $FQDN --non-interactive --agree-tos --register-unsafely-without-email\$" "$calls")"
