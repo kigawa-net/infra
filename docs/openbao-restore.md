@@ -24,6 +24,15 @@
 - **403 `permission denied` は、無効な token でも、権限がない場合でも出る。** 復元の直後は、試験用の token が無効になっているので、403 になる。`BAO_TOKEN` の環境変数は、`bao login` で保存した token より優先される。`unset BAO_TOKEN` してから `bao login` で、スナップショットの時点の root token を入れ直す。
 - 本番のクラスタに復元するときは、リーダーのノードに復元する(他のノードは、リーダーから複製される)。復元の前に、**必ず、直前のスナップショットを追加で取る**(`openbao-backup.sh --reason pre-restore`)。
 
+## 通常の再起動(Sealed)は自動で復帰する
+
+2026-11-27 から Auto Unseal が動いている。ノードの再起動や Pod の作り直しで Sealed になっても、起動時に自動で Unseal される(bao-01 は StatefulSet の auto-unseal サイドカー、bao-02/03 は systemd の openbao-auto-unseal.service)。手動で Unseal するのは、次の場合だけ:
+
+- `/etc/openbao/auto-unseal/keys.d`(bao-02/03)や Secret `openbao-unseal-keys`(bao-01)の鍵が無い・壊れている
+- 復元試験、または鍵を入れ替えた直後
+
+手動で行うときは、各ノードで `BAO_ADDR=https://127.0.0.1:8200 bao operator unseal` を 3 回(鍵は標準入力で渡し、コマンドラインに残さない)。Sealed の検知は、ノードの systemd timer(openbao-sealed-alert)と、K8s からの Blackbox Probe(`openbao-health-*`)の二重。
+
 ## Unseal 鍵の保管の実態(2026-11-05 確認)
 
 設計(`docs/openbao-implementation-design.md` §5)は「5 名の保管者へ、個別の公開鍵で暗号化して配る」だが、**実態は異なる。**
