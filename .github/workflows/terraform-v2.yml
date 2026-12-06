@@ -98,9 +98,16 @@ jobs:
 
             # platform モジュールの検出（サブディレクトリのみが対象。
             # platform/直下のファイルはモジュールを持たないため対象外）
+            # さらに、そのサブディレクトリに .tf が1つも無いもの
+            # (platform/monitoring のように YAML/MD だけの管理単位)は
+            # Terraform の対象から外す。残すと plan が
+            # "Plan requires configuration to be present" で失敗する。
             PLATFORM_MODULES=$(git diff --name-only $DIFF_SPEC -- platform/ \
               | grep -v "$EXCLUDE_PATTERN" \
               | grep '^platform/[^/]\+/' | cut -d'/' -f2 | sort -u \
+              | while read -r m; do
+                  if compgen -G "platform/${m}/*.tf" > /dev/null; then echo "$m"; fi
+                done \
               | xargs -I {} echo '{"dir": "platform", "module": "{}"}')
 
             # hardware モジュールの検出
