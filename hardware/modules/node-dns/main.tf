@@ -38,6 +38,11 @@ locals {
   SCRIPT
 }
 
+locals {
+  node_dns_secret_dir          = "/dev/shm/node-dns-secrets"
+  node_dns_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "node_dns" {
   triggers = {
     host         = var.host
@@ -54,6 +59,22 @@ resource "null_resource" "node_dns" {
   }
 
   provisioner "file" {
+    content     = local.node_dns_secret_stage_script
+    destination = "/tmp/node-dns-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.node_dns_secret_dir} bash /tmp/node-dns-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.node_dns_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.conf
     destination = "/tmp/10-internal-dns.conf"
   }
@@ -65,8 +86,8 @@ resource "null_resource" "node_dns" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/node-dns-apply.sh",
-      "rm -f /tmp/node-dns-apply.sh /tmp/10-internal-dns.conf",
+      "sudo -S env SECRET_STAGE_DIR=${local.node_dns_secret_dir} bash /tmp/node-dns-secret-stage.sh run -- bash /tmp/node-dns-apply.sh < ${local.node_dns_secret_dir}/sudo-pass",
+      "rm -f /tmp/node-dns-apply.sh /tmp/10-internal-dns.conf /tmp/node-dns-secret-stage.sh",
     ]
   }
 }

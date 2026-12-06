@@ -33,7 +33,6 @@ data "external" "join_info" {
     source "${path.module}/../../lib/bws-retry.sh"
     ssh_key=$(bws_get_value "${var.control_plane_ssh_key_bitwarden_id}") || exit 1
     sudo_pass=$(bws_get_value "${var.sudo_password_bitwarden_id}") || exit 1
-    sudo_pass_q=$(printf '%s' "$sudo_pass" | sed "s/'/'\"'\"'/g")  # ' を安全にして、echo '…' に入れる(#441)
     if [ -z "$ssh_key" ] || [ "$ssh_key" = "null" ] || [ -z "$sudo_pass" ] || [ "$sudo_pass" = "null" ]; then
       echo "join_info: bws secret is empty" >&2
       exit 1
@@ -48,7 +47,7 @@ data "external" "join_info" {
       -o StrictHostKeyChecking=no \
       -o BatchMode=yes \
       "${var.control_plane_ssh_user}@${var.control_plane_host}" \
-      "printf '%s\n' '$sudo_pass_q' | sudo -S kubeadm token create --print-join-command 2>/dev/null")
+      "sudo -S -p \"\" kubeadm token create --print-join-command 2>/dev/null" <<<"$sudo_pass")
 
     rm -f "$tmpkey"
 
@@ -77,11 +76,30 @@ resource "null_resource" "worker_node" {
     private_key = data.external.ssh_key.result.value
   }
 
+  # 秘密(sudo パスワード)は、tmpfs の一時置き場所へ file provisioner で送り、
+  # sudo -S には標準入力のファイルで渡す(#441)。コマンド文字列にパスワードを入れない。
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
   provisioner "file" {
     content     = <<-SCRIPT
       #!/bin/bash
       set -eo pipefail
-      set -x
+      # set -x は使わない。kubeadm join の --token が /tmp/k8s-setup.log と
+      # Terraform の出力に残るため。
       export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
       exec > >(tee -a /tmp/k8s-setup.log)
       exec 2>&1
@@ -172,7 +190,7 @@ UNIT
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/k8s-setup.sh && rm -f /tmp/k8s-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
     ]
   }
 }
@@ -236,6 +254,7 @@ module "node_dns" {
 # 秘密(sudo パスワード)は、tmpfs(/dev/shm)の一時置き場所へ file provisioner で送り、sudo -S には標準入力のファイルで渡す(#417 のレビュー対応)。
 # 共通ヘルパー lib/secret-stage.sh が、前回の残骸を消し(prepare)、終了時に必ず消す(run)。コマンド文字列に、パスワードは入れない。
 locals {
+  worker_secret_dir        = "/dev/shm/k8s-worker-secrets"
   maas_shutdown_secret_dir = "/dev/shm/maas-shutdown-secrets"
   secret_stage_script      = file("${path.module}/../../lib/secret-stage.sh")
 }

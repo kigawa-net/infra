@@ -54,6 +54,11 @@ locals {
     SCRIPT
 }
 
+locals {
+  journald_secret_dir          = "/dev/shm/journald-limit-secrets"
+  journald_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "journald_limit" {
   triggers = {
     host              = var.host
@@ -72,6 +77,22 @@ resource "null_resource" "journald_limit" {
   }
 
   provisioner "file" {
+    content     = local.journald_secret_stage_script
+    destination = "/tmp/journald-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.journald_secret_dir} bash /tmp/journald-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.journald_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.dropin
     destination = "/tmp/50-size-limit.conf"
   }
@@ -83,7 +104,7 @@ resource "null_resource" "journald_limit" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/journald-limit-setup.sh && rm -f /tmp/journald-limit-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.journald_secret_dir} bash /tmp/journald-secret-stage.sh run -- bash /tmp/journald-limit-setup.sh < ${local.journald_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/journald-limit-setup.sh /tmp/journald-secret-stage.sh; exit $rc",
     ]
   }
 }

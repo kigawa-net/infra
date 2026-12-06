@@ -159,6 +159,11 @@ locals {
   SCRIPT
 }
 
+locals {
+  secret_dir          = "/dev/shm/k8s-control-plane-secrets"
+  secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "disable_swap" {
   triggers = {
     host = var.host
@@ -171,9 +176,25 @@ resource "null_resource" "disable_swap" {
     private_key = var.ssh_private_key
   }
 
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'swapoff -a; sed -i \"/swap/d\" /etc/fstab; echo swap disabled'",
+      "SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.secret_dir}/sudo-pass"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash -c 'swapoff -a; sed -i \"/swap/d\" /etc/fstab; echo swap disabled' < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-secret-stage.sh; exit $rc",
     ]
   }
 }
@@ -194,15 +215,31 @@ resource "null_resource" "control_plane" {
   }
 
   provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.control_plane_script
     destination = "/tmp/k8s-setup.sh"
   }
 
   provisioner "remote-exec" {
     inline = [
-      # join 用の値は triggers の対象外にするため、スクリプトではなく実行時環境変数で渡す。
-      # プロセス引数に一瞬出るが、kubeadm token 既定 TTL(24h)の使い捨て値で、ファイルには残らない。
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env JOIN_TOKEN='${var.join_token}' JOIN_CA_CERT_HASH='${var.join_ca_cert_hash}' JOIN_CERTIFICATE_KEY='${var.join_certificate_key}' bash /tmp/k8s-setup.sh && rm -f /tmp/k8s-setup.sh",
+      # join 用の値は triggers の対象外にするため、実行時環境変数で渡す。
+      # sudo パスワードは tmpfs のファイルから標準入力で渡す(#441)。
+      "sudo -S env SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh run -- env JOIN_TOKEN='${var.join_token}' JOIN_CA_CERT_HASH='${var.join_ca_cert_hash}' JOIN_CERTIFICATE_KEY='${var.join_certificate_key}' bash /tmp/k8s-setup.sh < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
     ]
   }
 }

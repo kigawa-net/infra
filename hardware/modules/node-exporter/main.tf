@@ -45,6 +45,11 @@ locals {
     SCRIPT
 }
 
+locals {
+  node_exporter_secret_dir          = "/dev/shm/node-exporter-secrets"
+  node_exporter_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "node_exporter" {
   # textfile_directory は、指定したときだけトリガーに入れる(入れると、指定していない他のノードまで、
   # トリガーのキーが増えて、再作成されてしまうため)。
@@ -65,6 +70,22 @@ resource "null_resource" "node_exporter" {
   }
 
   provisioner "file" {
+    content     = local.node_exporter_secret_stage_script
+    destination = "/tmp/node-exporter-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.node_exporter_secret_dir} bash /tmp/node-exporter-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.node_exporter_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.service_unit
     destination = "/tmp/node_exporter.service"
   }
@@ -76,7 +97,7 @@ resource "null_resource" "node_exporter" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/node_exporter-setup.sh && rm -f /tmp/node_exporter-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.node_exporter_secret_dir} bash /tmp/node-exporter-secret-stage.sh run -- bash /tmp/node_exporter-setup.sh < ${local.node_exporter_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/node_exporter-setup.sh /tmp/node-exporter-secret-stage.sh; exit $rc",
     ]
   }
 }

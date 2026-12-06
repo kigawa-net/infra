@@ -40,6 +40,11 @@ locals {
   TIMER
 }
 
+locals {
+  cluster_route_secret_dir          = "/dev/shm/cluster-route-secrets"
+  cluster_route_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "cluster_route" {
   triggers = {
     host              = var.host
@@ -50,7 +55,10 @@ resource "null_resource" "cluster_route" {
     # 2026-10-04: systemctl start は、すでに active (exited) のユニットに対して何もしないため、
     # 古い状態のまま固まったユニットでは、経路が再適用されず、タイマーも止まっていた。
     # restart に直したので、既存のノードにも一度だけ再適用させる。
-    apply_version = "2"
+    # 2026-12-02: worker3 で state と実態が乖離していた(/usr/local/bin/cluster-route.sh と
+    # unit が無く、10.250.0.0/24 への経路も無かった。blackbox から bao-02/03 に届かず検知した)。
+    # terraform は「変更なし」と言うため、バージョンを上げて全ノードに再適用させる(冪等)。
+    apply_version = "3"
   }
 
   connection {
@@ -58,6 +66,22 @@ resource "null_resource" "cluster_route" {
     host        = var.host
     user        = var.ssh_user
     private_key = var.ssh_private_key
+  }
+
+  provisioner "file" {
+    content     = local.cluster_route_secret_stage_script
+    destination = "/tmp/cluster-route-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.cluster_route_secret_dir} bash /tmp/cluster-route-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.cluster_route_secret_dir}/sudo-pass"
   }
 
   provisioner "file" {
@@ -89,7 +113,7 @@ resource "null_resource" "cluster_route" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'install -m 755 /tmp/cluster-route.sh /usr/local/bin/cluster-route.sh && install -m 644 /tmp/cluster-route.service /etc/systemd/system/cluster-route.service && install -m 644 /tmp/cluster-route.timer /etc/systemd/system/cluster-route.timer && systemctl daemon-reload && systemctl enable cluster-route.service && systemctl enable --now cluster-route.timer && systemctl restart cluster-route.service && rm -f /tmp/cluster-route.sh /tmp/cluster-route.service /tmp/cluster-route.timer'",
+      "sudo -S env SECRET_STAGE_DIR=${local.cluster_route_secret_dir} bash /tmp/cluster-route-secret-stage.sh run -- bash -c 'install -m 755 /tmp/cluster-route.sh /usr/local/bin/cluster-route.sh && install -m 644 /tmp/cluster-route.service /etc/systemd/system/cluster-route.service && install -m 644 /tmp/cluster-route.timer /etc/systemd/system/cluster-route.timer && systemctl daemon-reload && systemctl enable cluster-route.service && systemctl enable --now cluster-route.timer && systemctl restart cluster-route.service && rm -f /tmp/cluster-route.sh /tmp/cluster-route.service /tmp/cluster-route.timer' < ${local.cluster_route_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/cluster-route-secret-stage.sh; exit $rc",
     ]
   }
 }

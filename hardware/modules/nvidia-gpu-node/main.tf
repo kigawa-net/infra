@@ -57,6 +57,11 @@ locals {
     SCRIPT
 }
 
+locals {
+  nvidia_gpu_node_secret_dir          = "/dev/shm/nvidia-gpu-node-secrets"
+  nvidia_gpu_node_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "nvidia_gpu_node" {
   count = var.enabled ? 1 : 0
 
@@ -75,13 +80,29 @@ resource "null_resource" "nvidia_gpu_node" {
   }
 
   provisioner "file" {
+    content     = local.nvidia_gpu_node_secret_stage_script
+    destination = "/tmp/nvidia-gpu-node-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.nvidia_gpu_node_secret_dir} bash /tmp/nvidia-gpu-node-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.nvidia_gpu_node_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.setup_script
     destination = "/tmp/nvidia-gpu-node-setup.sh"
   }
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/nvidia-gpu-node-setup.sh && rm -f /tmp/nvidia-gpu-node-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.nvidia_gpu_node_secret_dir} bash /tmp/nvidia-gpu-node-secret-stage.sh run -- bash /tmp/nvidia-gpu-node-setup.sh < ${local.nvidia_gpu_node_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/nvidia-gpu-node-setup.sh /tmp/nvidia-gpu-node-secret-stage.sh; exit $rc",
     ]
   }
 }

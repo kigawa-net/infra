@@ -498,6 +498,11 @@ data "external" "inuyama_wireguard_public_key" {
   ]
 }
 
+locals {
+  ionos_secret_dir          = "/dev/shm/ionos-gateway-secrets"
+  ionos_secret_stage_script = file("${path.module}/../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "ionos_gateway" {
   lifecycle {
     # ゲートウェイごとの専用リンクの name・listen_port・アドレスが、重複していないこと(var.gateway_links と inuyama_gateway_link の合成後)
@@ -547,6 +552,22 @@ resource "null_resource" "ionos_gateway" {
   }
 
   provisioner "file" {
+    content     = local.ionos_secret_stage_script
+    destination = "/tmp/ionos-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.ionos_secret_dir} bash /tmp/ionos-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.ionos_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.wireguard_config
     destination = "/tmp/ionos-wg0.conf.tpl"
   }
@@ -573,7 +594,7 @@ resource "null_resource" "ionos_gateway" {
 
   provisioner "remote-exec" {
     inline = [
-      "if [ \"$(id -u)\" -eq 0 ]; then bash /tmp/ionos-gateway-setup.sh && rm -f /tmp/ionos-gateway-setup.sh /tmp/ionos-wg0.conf.tpl /tmp/ionos-wg-links.conf /tmp/ionos-frr.conf /tmp/ionos-haproxy.cfg; else printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/ionos-gateway-setup.sh && rm -f /tmp/ionos-gateway-setup.sh /tmp/ionos-wg0.conf.tpl /tmp/ionos-wg-links.conf /tmp/ionos-frr.conf /tmp/ionos-haproxy.cfg; fi",
+      "if [ \"$(id -u)\" -eq 0 ]; then bash /tmp/ionos-gateway-setup.sh; rc=$?; SECRET_STAGE_DIR=${local.ionos_secret_dir} bash /tmp/ionos-secret-stage.sh clean; else sudo -S env SECRET_STAGE_DIR=${local.ionos_secret_dir} bash /tmp/ionos-secret-stage.sh run -- bash /tmp/ionos-gateway-setup.sh < ${local.ionos_secret_dir}/sudo-pass; rc=$?; fi; rm -f /tmp/ionos-gateway-setup.sh /tmp/ionos-wg0.conf.tpl /tmp/ionos-wg-links.conf /tmp/ionos-frr.conf /tmp/ionos-haproxy.cfg /tmp/ionos-secret-stage.sh; exit $rc",
     ]
   }
 }

@@ -9,7 +9,13 @@ trap 'rm -rf -- "$work"' EXIT
 # 実際の locals と変数宣言を、provider の無い一時 root で評価する。
 render="$work/render"
 mkdir -p "$render/files"
-sed '/^resource /,$d' "$here/main.tf" > "$render/main.tf"
+# secret-stage.sh はリポジトリ直下の lib/ にあり、一時 root からの相対パス
+# (${path.module}/../../../lib)では解決できない。テスト用に files/ へ置き、
+# 参照だけを書き換える。
+cp "$here/../../../lib/secret-stage.sh" "$render/files/secret-stage.sh"
+sed -e '/^resource /,$d' \
+    -e 's#\${path.module}/../../../lib/secret-stage.sh#\${path.module}/files/secret-stage.sh#' \
+    "$here/main.tf" > "$render/main.tf"
 cp "$here/variables.tf" "$render/"
 cp "$here/files/needrestart-exclude.conf.tpl" "$here/files/needrestart-exclude-setup.sh" "$render/files/"
 env -i PATH="$PATH" HOME="$work" CHECKPOINT_DISABLE=1 \
