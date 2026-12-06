@@ -70,6 +70,12 @@ locals {
   keepalived_conf = "${local.base_conf}${local.extra_conf}"
 }
 
+locals {
+  keepalived_secret_dir          = "/dev/shm/keepalived-secrets"
+  keepalived_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+  keepalived_check_install       = length(var.extra_instances) > 0 ? "install -m 0755 /tmp/check-core-router.sh /etc/keepalived/check-core-router.sh" : "true"
+}
+
 resource "null_resource" "keepalived" {
   # extra_instances を使わない呼び出しでは、triggers を従来と同じにする(再適用されない)。
   triggers = merge(
@@ -89,6 +95,22 @@ resource "null_resource" "keepalived" {
   }
 
   provisioner "file" {
+    content     = local.keepalived_secret_stage_script
+    destination = "/tmp/keepalived-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.keepalived_secret_dir} bash /tmp/keepalived-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.keepalived_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.keepalived_conf
     destination = "/tmp/keepalived.conf"
   }
@@ -99,27 +121,10 @@ resource "null_resource" "keepalived" {
   }
 
   provisioner "remote-exec" {
-    # 同一ホスト上で複数のnull_resourceのapt-getが並列実行される
-    # (module.control_plane/module.wireguard/module.keepalived等)ことに加え、
-    # OSのunattended-upgradesも不定期にdpkgロックを握るため、apt-get呼び出しの
-    # 前にロックが空くまで待つ。事前チェックだけではチェック直後に別プロセスが
-    # 取ってしまうTOCTOU競合があるため、失敗した場合はリトライする
-    # (hardware/modules/wireguardと同じ対応)。
-    inline = concat(
-      [
-        "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'wait_lock() { for i in $(seq 1 60); do fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1 || return 0; sleep 5; done; return 1; }; for a in $(seq 1 20); do wait_lock; DEBIAN_FRONTEND=noninteractive apt-get update -y && break; sleep 5; done'",
-        "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'wait_lock() { for i in $(seq 1 60); do fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1 || return 0; sleep 5; done; return 1; }; for a in $(seq 1 20); do wait_lock; DEBIAN_FRONTEND=noninteractive apt-get install -y keepalived && break; sleep 5; done'",
-        "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S mkdir -p /etc/keepalived",
-      ],
-      # ヘルスチェックのスクリプトは、keepalived が設定を読む前に置く。
-      length(var.extra_instances) > 0 ? ["printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S install -m 0755 /tmp/check-core-router.sh /etc/keepalived/check-core-router.sh"] : [],
-      [
-        "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S cp /tmp/keepalived.conf /etc/keepalived/keepalived.conf",
-        "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S systemctl enable --now keepalived",
-        # restart だと既存の VRRP インスタンス(ゲートウェイ VIP 10.0.0.254)が一瞬途切れるので、reload を優先する。
-        "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S systemctl reload-or-restart keepalived",
-        "rm -f /tmp/keepalived.conf /tmp/check-core-router.sh",
-      ]
-    )
+    # apt-get の dpkg ロック待ち・リトライは、これまでどおり 1 つの root シェルで行う。
+    # sudo パスワードは tmpfs のファイルから標準入力で渡す(#441)。
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.keepalived_secret_dir} bash /tmp/keepalived-secret-stage.sh run -- bash -c 'wait_lock() { for i in $(seq 1 60); do fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1 || return 0; sleep 5; done; return 1; }; for a in $(seq 1 20); do wait_lock; DEBIAN_FRONTEND=noninteractive apt-get update -y && break; sleep 5; done; for a in $(seq 1 20); do wait_lock; DEBIAN_FRONTEND=noninteractive apt-get install -y keepalived && break; sleep 5; done; mkdir -p /etc/keepalived; ${local.keepalived_check_install}; cp /tmp/keepalived.conf /etc/keepalived/keepalived.conf; systemctl enable --now keepalived; systemctl reload-or-restart keepalived; rm -f /tmp/keepalived.conf /tmp/check-core-router.sh' < ${local.keepalived_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/keepalived-secret-stage.sh; exit $rc",
+    ]
   }
 }

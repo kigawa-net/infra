@@ -16,6 +16,11 @@ locals {
   script_env = "GO_TUNNELS='${local.tunnels_def}' GO_FIREWALL='${var.manage_firewall ? 1 : 0}' GO_OVERLAY_IFACE='${var.overlay_iface}'"
 }
 
+locals {
+  gre_secret_dir          = "/dev/shm/gre-overlay-tunnel-secrets"
+  gre_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "gre_overlay" {
   count = length(var.tunnels) > 0 ? 1 : 0
 
@@ -34,6 +39,22 @@ resource "null_resource" "gre_overlay" {
   }
 
   provisioner "file" {
+    content     = local.gre_secret_stage_script
+    destination = "/tmp/gre-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.gre_secret_dir} bash /tmp/gre-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.gre_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     source      = "${path.module}/files/gre-overlay.sh"
     destination = "/tmp/gre-overlay.sh"
   }
@@ -41,7 +62,7 @@ resource "null_resource" "gre_overlay" {
   provisioner "remote-exec" {
     inline = [
       # root で接続するノードは sudo を使わず直接実行する。root でなければ sudo -S。
-      "run() { env ${local.script_env} bash /tmp/gre-overlay.sh; }; if [ \"$(id -u)\" -eq 0 ]; then run; else printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env ${local.script_env} bash /tmp/gre-overlay.sh; fi; rc=$?; rm -f /tmp/gre-overlay.sh; exit $rc",
+      "run() { env ${local.script_env} bash /tmp/gre-overlay.sh; }; if [ \"$(id -u)\" -eq 0 ]; then run; rc=$?; SECRET_STAGE_DIR=${local.gre_secret_dir} bash /tmp/gre-secret-stage.sh clean; else sudo -S env SECRET_STAGE_DIR=${local.gre_secret_dir} bash /tmp/gre-secret-stage.sh run -- env ${local.script_env} bash /tmp/gre-overlay.sh < ${local.gre_secret_dir}/sudo-pass; rc=$?; fi; rm -f /tmp/gre-overlay.sh /tmp/gre-secret-stage.sh; exit $rc",
     ]
   }
 }

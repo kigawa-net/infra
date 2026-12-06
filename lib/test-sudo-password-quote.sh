@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # sudo パスワードの埋め込み(echo '…' | sudo -S …)の、引用符の安全性のテスト(kigawa-net/infra#441)。
 # 実機にも Bitwarden にも触れない。terraform が無ければ、その部分は skip する。
-#  1. 静的: *.tf に、エスケープしていない埋め込み、または echo での埋め込み(-n / -e を飲み込む)が残っていない
+#  1. 静的: *.tf に、エスケープしていない埋め込み、または echo / printf での埋め込み
+#     (-n / -e を飲み込むもの、replace() を噛ませたもの)が残っていない
 #  2. Terraform の式: replace(...) で作った文字列を bash に通すと、元のパスワードが、そのまま標準入力に届く(注入されない)
 #  3. bash の式: data "external" の sudo_pass_q(sed)でも同じ
 set -uo pipefail
@@ -11,7 +12,7 @@ ok()  { pass=$((pass+1)); echo "ok   - $1"; }
 ng()  { fail=$((fail+1)); echo "FAIL - $1"; }
 
 # ---- 1. 静的
-cnt=$(cd "$here" && git grep -nE 'echo .\$\{(var\.sudo_password|data\.external\.sudo_password\.result\.value|replace)|echo .\$sudo_pass|printf .%s.\\\\?n. .\$\{(var\.sudo_password|data\.external\.sudo_password\.result\.value)\}' -- '*.tf' 2>/dev/null | wc -l)
+cnt=$(cd "$here" && git grep -nE 'echo .\$\{(var\.sudo_password|data\.external\.sudo_password\.result\.value|replace)|echo .\$sudo_pass|printf .%s.\\\\?n. .\$\{(var\.sudo_password|data\.external\.sudo_password\.result\.value)\}|printf .%s.\\\\?n. .\$\{replace\((var\.sudo_password|data\.external\.sudo_password)' -- '*.tf' 2>/dev/null | wc -l)
 [ "$cnt" = 0 ] && ok "エスケープしていない埋め込みが、*.tf に無い" || ng "エスケープしていない埋め込みが $cnt 件ある"
 
 # パスワードの候補(引用符・ドル・バッククォート・バックスラッシュ・空白・注入の試み)

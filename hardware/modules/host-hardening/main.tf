@@ -99,6 +99,11 @@ locals {
     SCRIPT
 }
 
+locals {
+  hardening_secret_dir          = "/dev/shm/host-hardening-secrets"
+  hardening_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "host_hardening" {
   triggers = {
     host                   = var.host
@@ -121,6 +126,22 @@ resource "null_resource" "host_hardening" {
   }
 
   provisioner "file" {
+    content     = local.hardening_secret_stage_script
+    destination = "/tmp/host-hardening-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.hardening_secret_dir} bash /tmp/host-hardening-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.hardening_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.sshd_dropin
     destination = "/tmp/00-hardening.conf"
   }
@@ -132,7 +153,7 @@ resource "null_resource" "host_hardening" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/host-hardening-setup.sh && rm -f /tmp/host-hardening-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.hardening_secret_dir} bash /tmp/host-hardening-secret-stage.sh run -- bash /tmp/host-hardening-setup.sh < ${local.hardening_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/host-hardening-setup.sh /tmp/host-hardening-secret-stage.sh; exit $rc",
     ]
   }
 }

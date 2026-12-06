@@ -153,6 +153,11 @@ locals {
     SCRIPT
 }
 
+locals {
+  frr_secret_dir          = "/dev/shm/bgp-frr-secrets"
+  frr_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "frr" {
   triggers = {
     host        = var.host
@@ -182,6 +187,22 @@ resource "null_resource" "frr" {
   }
 
   provisioner "file" {
+    content     = local.frr_secret_stage_script
+    destination = "/tmp/frr-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.frr_secret_dir} bash /tmp/frr-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.frr_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.frr_conf
     destination = "/tmp/frr-module.conf"
   }
@@ -199,7 +220,7 @@ resource "null_resource" "frr" {
   }
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash /tmp/frr-module-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.frr_secret_dir} bash /tmp/frr-secret-stage.sh run -- bash /tmp/frr-module-setup.sh < ${local.frr_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/frr-secret-stage.sh; exit $rc",
     ]
   }
 }

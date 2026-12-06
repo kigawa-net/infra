@@ -8,6 +8,11 @@ locals {
   ]))
 }
 
+locals {
+  wg_conf_table_off_secret_dir          = "/dev/shm/wg-conf-table-off-secrets"
+  wg_conf_table_off_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "wg_conf_table_off" {
   triggers = {
     host        = var.host
@@ -23,6 +28,22 @@ resource "null_resource" "wg_conf_table_off" {
   }
 
   provisioner "file" {
+    content     = local.wg_conf_table_off_secret_stage_script
+    destination = "/tmp/wg-conf-table-off-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.wg_conf_table_off_secret_dir} bash /tmp/wg-conf-table-off-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.wg_conf_table_off_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.script
     destination = "/tmp/wg-conf-table-off.sh"
   }
@@ -34,7 +55,7 @@ resource "null_resource" "wg_conf_table_off" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash -c 'SPEC=\"$(cat /tmp/wg-conf-table-off.spec)\" bash /tmp/wg-conf-table-off.sh'; rc=$?; rm -f /tmp/wg-conf-table-off.sh /tmp/wg-conf-table-off.spec; exit $rc",
+      "sudo -S env SECRET_STAGE_DIR=${local.wg_conf_table_off_secret_dir} bash /tmp/wg-conf-table-off-secret-stage.sh run -- bash -c 'SPEC=\"$(cat /tmp/wg-conf-table-off.spec)\" bash /tmp/wg-conf-table-off.sh' < ${local.wg_conf_table_off_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/wg-conf-table-off.sh /tmp/wg-conf-table-off.spec /tmp/wg-conf-table-off-secret-stage.sh; exit $rc",
     ]
   }
 }

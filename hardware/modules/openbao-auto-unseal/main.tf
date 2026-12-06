@@ -12,6 +12,15 @@ locals {
   script = file("${path.module}/files/openbao-auto-unseal.sh")
 }
 
+locals {
+  openbao_auto_unseal_secret_dir          = "/dev/shm/openbao-auto-unseal-secrets"
+  openbao_auto_unseal_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+  openbao_auto_unseal_sudo_wrapper        = <<-SCRIPT
+    #!/bin/bash
+    exec sudo -S -p '' "$@" < /dev/shm/openbao-auto-unseal-secrets/sudo-pass
+  SCRIPT
+}
+
 resource "null_resource" "openbao_auto_unseal" {
   triggers = {
     host        = var.host
@@ -26,6 +35,28 @@ resource "null_resource" "openbao_auto_unseal" {
     user        = var.ssh_user
     private_key = var.ssh_private_key
   }
+
+  provisioner "file" {
+    content     = local.openbao_auto_unseal_secret_stage_script
+    destination = "/tmp/openbao-auto-unseal-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.openbao_auto_unseal_secret_dir} bash /tmp/openbao-auto-unseal-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.openbao_auto_unseal_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = local.openbao_auto_unseal_sudo_wrapper
+    destination = "/tmp/openbao-auto-unseal-sudo.sh"
+  }
+
 
   provisioner "file" {
     content     = local.script
@@ -48,7 +79,13 @@ resource "null_resource" "openbao_auto_unseal" {
       "unit=/tmp/openbao-auto-unseal-${self.id}.service",
       "setup=/tmp/openbao-auto-unseal-${self.id}-setup.sh",
       "trap 'rm -f -- \"$script\" \"$unit\" \"$setup\"' 0",
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash \"$setup\" \"$script\" \"$unit\"",
+      "bash /tmp/openbao-auto-unseal-sudo.sh bash \"$setup\" \"$script\" \"$unit\"",
     ]
   }
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.openbao_auto_unseal_secret_dir} bash /tmp/openbao-auto-unseal-secret-stage.sh clean; rm -f /tmp/openbao-auto-unseal-sudo.sh /tmp/openbao-auto-unseal-secret-stage.sh",
+    ]
+  }
+
 }

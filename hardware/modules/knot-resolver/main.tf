@@ -143,6 +143,15 @@ locals {
   ]
 }
 
+locals {
+  knot_resolver_secret_dir          = "/dev/shm/knot-resolver-secrets"
+  knot_resolver_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+  knot_resolver_sudo_wrapper        = <<-SCRIPT
+    #!/bin/bash
+    exec sudo -S -p '' "$@" < /dev/shm/knot-resolver-secrets/sudo-pass
+  SCRIPT
+}
+
 resource "null_resource" "knot_resolver" {
   triggers = {
     host                 = var.host
@@ -180,6 +189,28 @@ resource "null_resource" "knot_resolver" {
   }
 
   provisioner "file" {
+    content     = local.knot_resolver_secret_stage_script
+    destination = "/tmp/knot-resolver-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.knot_resolver_secret_dir} bash /tmp/knot-resolver-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.knot_resolver_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = local.knot_resolver_sudo_wrapper
+    destination = "/tmp/knot-resolver-sudo.sh"
+  }
+
+
+  provisioner "file" {
     content     = local.install_script
     destination = "/tmp/knot-resolver-install.sh"
   }
@@ -190,6 +221,12 @@ resource "null_resource" "knot_resolver" {
   }
 
   provisioner "remote-exec" {
-    inline = [for step in local.remote_exec_steps : "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S ${step}"]
+    inline = [for step in local.remote_exec_steps : "bash /tmp/knot-resolver-sudo.sh ${step}"]
   }
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.knot_resolver_secret_dir} bash /tmp/knot-resolver-secret-stage.sh clean; rm -f /tmp/knot-resolver-sudo.sh /tmp/knot-resolver-secret-stage.sh",
+    ]
+  }
+
 }

@@ -104,6 +104,11 @@ resource "null_resource" "maas_rack" {
   }
 
   provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.install_script
     destination = "/tmp/maas-rack-install.sh"
   }
@@ -152,9 +157,9 @@ resource "null_resource" "maas_rack" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S install -d -m 0755 /var/lib/maas-rack-module && printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S install -m 0755 /tmp/maas-rack-rollback.sh /var/lib/maas-rack-module/maas-rack-rollback.sh && rm -f /tmp/maas-rack-rollback.sh",
+      "sudo -S install -d -m 0755 /var/lib/maas-rack-module < ${local.secret_dir}/sudo-pass && sudo -S install -m 0755 /tmp/maas-rack-rollback.sh /var/lib/maas-rack-module/maas-rack-rollback.sh < ${local.secret_dir}/sudo-pass && rm -f /tmp/maas-rack-rollback.sh",
       # 成功しても失敗しても、secret のファイルを host に残さない(失敗時は、終了コードを保って、apply を失敗させる)。
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env MAAS_VERSION='${var.maas_version}' MAAS_URL='${var.maas_url}' MIN_AVAILABLE_MB='${var.min_available_mb}' LAN_CIDR='${var.lan_cidr}' LAN_ADDRESS='${var.lan_address}' DHCP_PEER_ADDRESS='${var.dhcp_peer_address}' FIREWALL_SRC=/tmp/maas-rack-firewall.sh SECRET_FILE=/tmp/maas-rack-secret bash /tmp/maas-rack-install.sh; rc=$?; rm -f /tmp/maas-rack-secret /tmp/maas-rack-install.sh /tmp/maas-rack-firewall.sh; exit $rc",
+      "sudo -S env MAAS_VERSION='${var.maas_version}' MAAS_URL='${var.maas_url}' MIN_AVAILABLE_MB='${var.min_available_mb}' LAN_CIDR='${var.lan_cidr}' LAN_ADDRESS='${var.lan_address}' DHCP_PEER_ADDRESS='${var.dhcp_peer_address}' FIREWALL_SRC=/tmp/maas-rack-firewall.sh SECRET_FILE=/tmp/maas-rack-secret bash /tmp/maas-rack-install.sh < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/maas-rack-secret /tmp/maas-rack-install.sh /tmp/maas-rack-firewall.sh; exit $rc",
     ]
   }
 
@@ -162,15 +167,8 @@ resource "null_resource" "maas_rack" {
   # 複数台(k8s2 / k8s4)を、同時に更新しない。DHCP は 2 台で failover するので、1 台ずつ apply して、確認する。
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env MAAS_VERSION='${var.maas_version}' bash /tmp/maas-rack-upgrade.sh; rc=$?; rm -f /tmp/maas-rack-upgrade.sh /tmp/maas-rack-shim.sh; exit $rc",
+      "sudo -S env MAAS_VERSION='${var.maas_version}' bash /tmp/maas-rack-upgrade.sh < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/maas-rack-upgrade.sh /tmp/maas-rack-shim.sh; exit $rc",
     ]
-  }
-
-  # SSH によるシャットダウン(/off)と、webhook の認証トークン、sudo パスワードを、tmpfs の置き場所へ送る(#417 のレビュー対応)。
-  # 秘密は、コマンド文字列(inline)に入れない。無効のときは、空の内容を置き、次の手順で消す。
-  provisioner "file" {
-    content     = var.sudo_password
-    destination = "${local.secret_dir}/sudo-pass"
   }
 
   provisioner "file" {

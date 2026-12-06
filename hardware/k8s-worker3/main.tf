@@ -33,7 +33,6 @@ data "external" "join_info" {
     source "${path.module}/../../lib/bws-retry.sh"
     ssh_key=$(bws_get_value "${var.ssh_key_bitwarden_id}") || exit 1
     sudo_pass=$(bws_get_value "${var.sudo_password_bitwarden_id}") || exit 1
-    sudo_pass_q=$(printf '%s' "$sudo_pass" | sed "s/'/'\"'\"'/g")  # ' を安全にして、echo '…' に入れる(#441)
     if [ -z "$ssh_key" ] || [ "$ssh_key" = "null" ] || [ -z "$sudo_pass" ] || [ "$sudo_pass" = "null" ]; then
       echo "join_info: bws secret is empty" >&2
       exit 1
@@ -48,7 +47,7 @@ data "external" "join_info" {
       -o StrictHostKeyChecking=no \
       -o BatchMode=yes \
       "${var.control_plane_ssh_user}@${var.control_plane_host}" \
-      "printf '%s\n' '$sudo_pass_q' | sudo -S kubeadm token create --print-join-command 2>/dev/null")
+      "sudo -S -p \"\" kubeadm token create --print-join-command 2>/dev/null" <<<"$sudo_pass")
 
     rm -f "$tmpkey"
 
@@ -64,7 +63,9 @@ data "external" "join_info" {
 }
 
 locals {
-  k8s_version_short = regex("^\\d+\\.\\d+", var.k8s_version)
+  k8s_version_short   = regex("^\\d+\\.\\d+", var.k8s_version)
+  secret_dir          = "/dev/shm/k8s-worker3-secrets"
+  secret_stage_script = file("${path.module}/../../lib/secret-stage.sh")
 }
 
 resource "null_resource" "worker_node" {
@@ -74,6 +75,22 @@ resource "null_resource" "worker_node" {
     host        = var.host
     user        = var.ssh_user
     private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.secret_dir}/sudo-pass"
   }
 
   provisioner "file" {
@@ -187,7 +204,7 @@ UNIT
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/k8s-setup.sh && rm -f /tmp/k8s-setup.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-setup.sh < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
     ]
   }
 
@@ -220,6 +237,22 @@ resource "null_resource" "kubelet_image_gc" {
   }
 
   provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = <<-SCRIPT
       #!/usr/bin/env bash
       set -euo pipefail
@@ -244,7 +277,7 @@ resource "null_resource" "kubelet_image_gc" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/kubelet-image-gc.sh && rm -f /tmp/kubelet-image-gc.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/kubelet-image-gc.sh < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/kubelet-image-gc.sh /tmp/k8s-secret-stage.sh; exit $rc",
     ]
   }
 }

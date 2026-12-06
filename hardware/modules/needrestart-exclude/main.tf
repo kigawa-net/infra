@@ -6,6 +6,11 @@ locals {
   setup_script = file("${path.module}/files/needrestart-exclude-setup.sh")
 }
 
+locals {
+  needrestart_exclude_secret_dir          = "/dev/shm/needrestart-exclude-secrets"
+  needrestart_exclude_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+}
+
 resource "null_resource" "needrestart_exclude" {
   triggers = {
     host        = var.host
@@ -22,6 +27,22 @@ resource "null_resource" "needrestart_exclude" {
   }
 
   provisioner "file" {
+    content     = local.needrestart_exclude_secret_stage_script
+    destination = "/tmp/needrestart-exclude-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.needrestart_exclude_secret_dir} bash /tmp/needrestart-exclude-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.needrestart_exclude_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = local.dropin
     destination = "/tmp/needrestart-exclude-${self.id}.conf"
   }
@@ -35,8 +56,8 @@ resource "null_resource" "needrestart_exclude" {
     inline = [
       "dropin=/tmp/needrestart-exclude-${self.id}.conf",
       "setup=/tmp/needrestart-exclude-${self.id}.sh",
-      "trap 'rm -f -- \"$setup\" \"$dropin\"' 0",
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S bash \"$setup\" / \"$dropin\"",
+      "trap 'rm -f -- \"$setup\" \"$dropin\" /tmp/needrestart-exclude-secret-stage.sh' 0",
+      "sudo -S env SECRET_STAGE_DIR=${local.needrestart_exclude_secret_dir} bash /tmp/needrestart-exclude-secret-stage.sh run -- bash \"$setup\" / \"$dropin\" < ${local.needrestart_exclude_secret_dir}/sudo-pass",
     ]
   }
 }

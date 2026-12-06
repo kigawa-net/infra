@@ -169,6 +169,15 @@ locals {
   setup_script = file("${path.module}/files/openbao-node-setup.sh")
 }
 
+locals {
+  openbao_node_secret_dir          = "/dev/shm/openbao-node-secrets"
+  openbao_node_secret_stage_script = file("${path.module}/../../../lib/secret-stage.sh")
+  openbao_node_sudo_wrapper        = <<-SCRIPT
+    #!/bin/bash
+    exec sudo -S -p '' "$@" < /dev/shm/openbao-node-secrets/sudo-pass
+  SCRIPT
+}
+
 resource "null_resource" "openbao_node" {
   triggers = {
     host                 = var.host
@@ -205,6 +214,28 @@ resource "null_resource" "openbao_node" {
     user        = var.ssh_user
     private_key = var.ssh_private_key
   }
+
+  provisioner "file" {
+    content     = local.openbao_node_secret_stage_script
+    destination = "/tmp/openbao-node-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.openbao_node_secret_dir} bash /tmp/openbao-node-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = var.sudo_password
+    destination = "${local.openbao_node_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = local.openbao_node_sudo_wrapper
+    destination = "/tmp/openbao-node-sudo.sh"
+  }
+
 
   provisioner "remote-exec" {
     inline = ["install -d -m 0700 ${local.stage}"]
@@ -262,7 +293,13 @@ resource "null_resource" "openbao_node" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(var.sudo_password, "'", "'\"'\"'")}' | sudo -S env OPENBAO_VERSION='${var.openbao_version}' DEB_URL='${local.deb_url}' DEB_SHA256='${var.openbao_deb_sha256}' STAGE_DIR='${local.stage}' WIPE_DATA_ON_FAILURE='${var.wipe_data_on_failure ? 1 : 0}' FQDN='${var.fqdn}' ACME_EMAIL='${var.acme_email}' ACME_STAGING='${var.acme_staging ? 1 : 0}' SEALED_ALERT='${local.sealed_alert_enabled ? 1 : 0}' bash ${local.stage}/openbao-node-setup.sh",
+      "bash /tmp/openbao-node-sudo.sh env OPENBAO_VERSION='${var.openbao_version}' DEB_URL='${local.deb_url}' DEB_SHA256='${var.openbao_deb_sha256}' STAGE_DIR='${local.stage}' WIPE_DATA_ON_FAILURE='${var.wipe_data_on_failure ? 1 : 0}' FQDN='${var.fqdn}' ACME_EMAIL='${var.acme_email}' ACME_STAGING='${var.acme_staging ? 1 : 0}' SEALED_ALERT='${local.sealed_alert_enabled ? 1 : 0}' bash ${local.stage}/openbao-node-setup.sh",
     ]
   }
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.openbao_node_secret_dir} bash /tmp/openbao-node-secret-stage.sh clean; rm -f /tmp/openbao-node-sudo.sh /tmp/openbao-node-secret-stage.sh",
+    ]
+  }
+
 }
