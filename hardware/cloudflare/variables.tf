@@ -16,6 +16,17 @@ variable "account_id" {
   default     = "e9f30fd43ef4cc3d46050e34dad5c811"
 }
 
+variable "openbao_hostname" {
+  description = "OpenBao の入口のホスト名。Access アプリの domain と、後の DNS CNAME に使う(#469 Phase 2)"
+  type        = string
+  default     = "bao.kigawa.net"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", var.openbao_hostname))
+    error_message = "openbao_hostname は小文字の FQDN にしてください。"
+  }
+}
+
 variable "r2_tokens" {
   description = "Terraform が発行する R2 API トークン (S3 資格情報) の定義。key=用途名、bucket=R2 バケット名"
   type = map(object({
