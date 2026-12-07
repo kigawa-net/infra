@@ -101,12 +101,5 @@ export BWS_ACCESS_TOKEN="$(cat ~/.bws_token)"
   `hardware/cloudflare` で `terraform destroy` を実行しないこと。
 - state には Secret Access Key が入る。state バケットのアクセス権は現状のまま
   (backend 用キーを持つ者は全 state を読める) なので、新しい露出ではない。
-- **Terraform 移行前 (2026-12-06 より前) にダッシュボードで作った R2 鍵 2 本が残っている。**
-  いずれも全消費者の移行が済んで参照ゼロだが、**削除だけが未了**。API の `DELETE
-  /accounts/<id>/tokens/<id>` は提供トークンの権限不足 (403 9109) で通らず、
-  **Cloudflare ダッシュボード (R2 → Manage API Tokens) での手動削除が必要**。
-  | 名前 | Access Key ID |
-  |---|---|
-  | `kinfra kaft` | `f187f7a87ac5ab2d425bfd783e11146f` |
-  | `etcd-backup` | `f63bf7a368d630e94cac676f4ee8e05b` |
-  削除後はこの表を消す。
+- Terraform 移行前のダッシュボード製 R2 鍵 (`kinfra kaft` / `etcd-backup` の旧 2 本) は
+  **2026-12-07 に API で削除済み** (提供トークンの権限が足りず一時 403 だったが、後に `DELETE` が 200 になった)。
