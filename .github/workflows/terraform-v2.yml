@@ -35,9 +35,13 @@ on:
 # リポジトリの既定 GITHUB_TOKEN は read (default_workflow_permissions: read) のため、
 # PR への plan コメント (issues.* API) が "Resource not accessible by integration" で
 # 失敗していた。コメントだけに書き込みを許可する。
+#
+# id-token: write は OpenBao への OIDC ログイン(lib/bao-login-ci.sh)に必要(設計 §7.1)。
+# それ以外の権限は増やさない。
 permissions:
   contents: read
   pull-requests: write
+  id-token: write
 
 # apply(main への push と手動実行)の run は、1 つずつ直列に走らせる。R2 の state にはロックが無いので、
 # 並行して走ると、先の run の apply が終わる前の state で、あとの run が plan し、同じ変更を 2 度 apply する
@@ -250,6 +254,24 @@ jobs:
       # 「最新の bws-v*」を動的に解決していた。
       - name: Install bws CLI
         run: ./scripts/install-bws.sh
+
+      # bao CLI も同じ方式(version 固定 + checksum 検証)で導入する。
+      # SECRET_BACKEND=bws(既定)でも入れておくと、切替のときに workflow を直さなくてよい。
+      - name: Install bao CLI
+        run: ./scripts/install-bao.sh
+
+      # OpenBao へのログイン(Workload Identity Federation)。
+      # 既定の SECRET_BACKEND=bws では何もしない(bao が止まっていても CI が通る)。
+      # bao-first のときは失敗しても WARN で続行し、lib/secret-get.sh が bws にフォールバックする。
+      # BAO_* はリポジトリの Actions variables(秘密ではない。設計 §7.2)。
+      - name: OpenBao にログインする (OIDC)
+        run: ./lib/bao-login-ci.sh
+        env:
+          SECRET_BACKEND: ${{ vars.SECRET_BACKEND || 'bws' }}
+          BAO_ADDR: ${{ vars.BAO_ADDR }}
+          BAO_TLS_SERVER_NAME: ${{ vars.BAO_TLS_SERVER_NAME }}
+          JWT_AUDIENCE: ${{ vars.BAO_JWT_AUDIENCE || 'bao.kigawa.net' }}
+          BAO_CI_ROLE: ${{ vars.BAO_CI_ROLE || 'infra-main' }}
 
       # CI から 10.0.0.0/24(k8s1/k8s2/k8s4)へは、まず EasyTier のオーバーレイ経由で届く。
       # ランナーが、オーバーレイのピアとして参加し(10.250.0.240)、k8s4 のサブネットプロキシ(10.0.0.0/24)を使う。
