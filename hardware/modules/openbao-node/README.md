@@ -19,7 +19,7 @@ OpenBao のノード(raft の voter 1 台)を、SSH provisioner で構築する 
 1. 公式の `.deb` を、**固定バージョン**で取得し、**SHA256 を検証**してから、`dpkg-deb -x` で `bao` を取り出す(`apt` は使わない)。
 2. 専用ユーザー `openbao`(system、ログイン不可)、`/var/lib/openbao`(0700、ローカルの ext4 を想定)、`/etc/openbao`。
 3. **TLS の証明書は、ノード自身が certbot で発行・更新する**(Let's Encrypt、DNS-01 / Cloudflare)。詳細は下の「TLS」を参照。秘密鍵は Terraform を通らない。
-4. `/etc/hosts` に、自分と他ノードの fqdn を WireGuard の IP で載せる(管理ブロック。内容が同じなら書き換えない)。
+4. `/etc/hosts` に、自分と他ノードの fqdn を WireGuard の IP で載せる(管理ブロック。内容が同じなら書き換えない)。あわせて `/etc/cloud/cloud.cfg.d/99-openbao-manage-etc-hosts.cfg` に `manage_etc_hosts: false` を置き、cloud-init が `/etc/hosts` をテンプレートから作り直して管理ブロックを消さないようにする(2026-11-17 に bao-03 で発生し、再起動後に raft の名前解決が壊れた)。
 5. `openbao.hcl`(raft、retry_join は FQDN、listener 8200 を **WireGuard IP・loopback・公開 IP** の 3 つ、cluster(8201) は公開 IF に bind しない、`tls_min_version = "tls13"`、telemetry の認証必須、ui 有効)と `openbao.service` を置く。
 6. `systemctl enable --now`。設定・unit が変わったら再起動。**証明書の更新は deploy hook が `systemctl reload`(SIGHUP)で反映する**。OpenBao は、証明書が配置されてから起動する。
 
@@ -73,6 +73,8 @@ OpenBao のノード(raft の voter 1 台)を、SSH provisioner で構築する 
 | `sealed_alert_webhook_url` | `""` | `sensitive`。Sealed 通知の Discord Webhook の URL。空なら通知を入れない(入れていたものは外す)。下の「Sealed の通知」を参照 |
 | `sealed_alert_interval` | `1min` | Sealed の確認の間隔(systemd の `OnUnitActiveSec`) |
 | `sealed_alert_remind_seconds` | `21600` | Sealed が続くときの再通知の間隔(秒) |
+| `public_listener_enabled` | `true` | 公開 IP の 8200 listener を出すか。`false` にすると外部からのブラウザアクセスが止まる(再起動と Unseal を伴う) |
+| `metrics_auth_field_enabled` | `true` | `telemetry.unauthenticated_metrics_access` を書くか。OpenBao 2.7 は未対応の field として警告するが無視する。`false` で警告を消す(再起動を伴う) |
 
 TLS の秘密鍵・証明書は、この module の変数にならない(Terraform の state に入らない)。
 
@@ -115,7 +117,7 @@ bash hardware/modules/openbao-node/test-openbao-node.sh
 
 - 設定の描画は、出力だけの一時的な Terraform root(provider 不要)で `templatefile` を評価する。`terraform` が必要。
 - setup script は、`OPENBAO_ROOT` を一時ディレクトリにし、偽の `curl` / `systemctl` / `useradd` / `bao` で動かす。実機・Bitwarden・ネットワークには触れない。
-- 確認内容: 描画(listener、tls13、api_addr の fqdn、retry_join の FQDN と自分の除外、`leader_ca_cert_file` が無いこと)、証明書は無いときだけ発行・有るときは発行しない、staging と本番の切り替え、apt の導入は初回だけ、`/etc/hosts` の管理ブロックの冪等性、deploy hook の内容と 0755、hook による配置(0600)と SIGHUP のみ、発行失敗時に起動しないこと、SHA256 不一致、起動失敗時の巻き戻し、`wipe_data_on_failure` の挙動、`operator init` が呼ばれないこと、トークンが出力・呼び出し記録に出ないこと。
+- 確認内容: 描画(listener、公開 listener 無効の描画、tls13、api_addr の fqdn、retry_join の FQDN と自分の除外、`leader_ca_cert_file` が無いこと)、証明書は無いときだけ発行・有るときは発行しない、staging と本番の切り替え、apt の導入は初回だけ、`/etc/hosts` の管理ブロックの冪等性、cloud-init の manage_etc_hosts 無効化(0644・冪等)、deploy hook の内容と 0755、hook による配置(0600)と SIGHUP のみ、発行失敗時に起動しないこと、SHA256 不一致、起動失敗時の巻き戻し、`wipe_data_on_failure` の挙動、`operator init` が呼ばれないこと、トークンが出力・呼び出し記録に出ないこと。
 - certbot・apt-get・dpkg・systemctl は偽物で置き換える。本物の Let's Encrypt や Cloudflare には接続しない。
 
 ## 未確定・要確認
