@@ -3,6 +3,10 @@
 # - credentials(JSON)・config.yml・systemd unit を置き、connector を起動する。
 #   ingress はノード側に持つ(Tunnel は config_src=local)。裏側は各ノードの loopback の
 #   OpenBao、originServerName はノードの FQDN(証明書の SAN と一致させる)。
+# - sealed-guard(timer)も入れる。Sealed / 停止した OpenBao に traffic を流さない
+#   ため(#469 Phase 2 §1 手順5)。guard が cloudflared を止めると Tunnel の
+#   connection が消え、Cloudflare 側は残りの connector にだけ流す。
+#   認証は使わない(/v1/sys/health は未認証で sealed 状態を返す)。
 # - SSH は root 前提。sudo パスワードは使わない(/etc/cloudflared を自分で作る)。
 # - tunnel secret は provisioner の content として state に入る(sudo_password と同じ扱い)。
 #   git にも BWS にも置かない。Tunnel 自体は hardware/cloudflare が持ち、
@@ -36,6 +40,11 @@ locals {
   })
 
   setup_script = file("${path.module}/files/cloudflared-setup.sh")
+
+  # guard に変数は無い(file で読む)。timer の間隔などは tpl の中に書く。
+  guard_script = file("${path.module}/files/cloudflared-sealed-guard.sh")
+  guard_unit   = file("${path.module}/files/cloudflared-guard.service.tpl")
+  guard_timer  = file("${path.module}/files/cloudflared-guard.timer.tpl")
 }
 
 resource "null_resource" "cloudflared" {
@@ -53,6 +62,10 @@ resource "null_resource" "cloudflared" {
     setup_sha  = sha256(local.setup_script)
     # 秘密そのものではなくハッシュだけを trigger に(sudo_password と同じ扱い)
     credentials_sha = sha256(local.credentials)
+    # guard を変えたら入れ直す(timer の間隔など)
+    guard_script_sha = sha256(local.guard_script)
+    guard_unit_sha   = sha256(local.guard_unit)
+    guard_timer_sha  = sha256(local.guard_timer)
   }
 
   connection {
@@ -82,10 +95,25 @@ resource "null_resource" "cloudflared" {
     destination = "/tmp/cloudflared-setup.sh"
   }
 
+  provisioner "file" {
+    content     = local.guard_script
+    destination = "/tmp/cloudflared-sealed-guard.sh"
+  }
+
+  provisioner "file" {
+    content     = local.guard_unit
+    destination = "/tmp/cloudflared-guard.service"
+  }
+
+  provisioner "file" {
+    content     = local.guard_timer
+    destination = "/tmp/cloudflared-guard.timer"
+  }
+
   provisioner "remote-exec" {
     inline = [
-      "trap 'rm -f /tmp/cloudflared-credentials.json /tmp/cloudflared-config.yml /tmp/cloudflared.service /tmp/cloudflared-setup.sh' 0",
-      "bash /tmp/cloudflared-setup.sh '${local.binary_url}' '${var.cloudflared_sha256}' /tmp/cloudflared-credentials.json /tmp/cloudflared-config.yml /tmp/cloudflared.service '${var.tunnel_id}'",
+      "trap 'rm -f /tmp/cloudflared-credentials.json /tmp/cloudflared-config.yml /tmp/cloudflared.service /tmp/cloudflared-setup.sh /tmp/cloudflared-sealed-guard.sh /tmp/cloudflared-guard.service /tmp/cloudflared-guard.timer' 0",
+      "bash /tmp/cloudflared-setup.sh '${local.binary_url}' '${var.cloudflared_sha256}' /tmp/cloudflared-credentials.json /tmp/cloudflared-config.yml /tmp/cloudflared.service '${var.tunnel_id}' /tmp/cloudflared-sealed-guard.sh /tmp/cloudflared-guard.service /tmp/cloudflared-guard.timer",
     ]
   }
 }

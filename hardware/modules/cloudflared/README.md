@@ -37,6 +37,25 @@ gh workflow run terraform-v2.yml --ref <branch> -f dir=hardware -f module=bao-02
 | `/etc/cloudflared/<tunnel-id>.json` | 600 | credentials(AccountTag / TunnelID / TunnelSecret) |
 | `/etc/cloudflared/config.yml` | 644 | tunnel・ingress(秘密は入らない) |
 | `/etc/systemd/system/cloudflared.service` | 644 | unit(`Restart=always`) |
+| `/usr/local/bin/cloudflared-sealed-guard.sh` | 755 | guard(裏の health を見て connector を止める/起こす) |
+| `/etc/systemd/system/cloudflared-guard.service` | 644 | guard 用 oneshot unit |
+| `/etc/systemd/system/cloudflared-guard.timer` | 644 | guard 用 timer(30秒ごと) |
+
+## Sealed 対策(#469 Phase 2 §1 手順5)
+
+同じ Tunnel に2台の connector がいると、Cloudflare 側は接続中の両方に振る。
+片方の OpenBao が Sealed / 停止していると、その分の要求が裏で死ぬ。
+そこで `cloudflared-sealed-guard.sh` が 30 秒ごとに裏の `/v1/sys/health` を見て、
+健康なときだけ connector を起こす:
+
+- `200`(active) / `429`(standby。active に転送するので捌ける)→ 起こす(止まっていれば)
+- `503`(sealed) / `501`(未初期化) / 接続不可 → 止める。Tunnel の connection が
+  消えるので、Cloudflare 側は残りの connector にだけ流す
+
+認証は使わない(`/v1/sys/health` は未認証で sealed 状態を返す)。
+auto-unseal で復旧すれば guard が起こすので、通常は人の手が要らない。
+確認は `systemctl list-timers cloudflared-guard.timer` と
+`journalctl -u cloudflared-guard -n 10`。
 
 ## 確認
 
