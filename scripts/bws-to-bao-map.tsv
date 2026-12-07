@@ -1,0 +1,32 @@
+bws_id	kv_path	field	class
+e38ac3a1-1988-44a4-8421-b47000d79995	secret/infra/platform/keycloak-admin	password	migrate
+24b9574a-4d71-440a-94e5-b4cb0034af8c	secret/infra/platform/google-idp	client_secret	migrate
+2e7def30-bdd2-4e94-8afc-b4cb002f433a	secret/infra/platform/azuread-terraform	client_certificate	migrate
+62503b87-9577-43ae-abe3-b4cb002f76a0	secret/infra/platform/azuread-terraform	client_certificate_password	migrate
+97b6eba7-6bd2-418d-9d64-b48a007a097a	secret/infra/platform/github-app-kigawa-net	private_key	migrate
+2ca12501-85e3-4b5b-a4e7-b4a201031365	secret/infra/hardware/cloudflare-api	token	migrate
+a7ce1226-55cd-4565-9b61-b4ea00f130f0	secret/infra/hardware/maas-rack	shared_secret	migrate
+929d361e-e599-4b58-b173-b3e201004d0a	secret/infra/platform/harbor-ci	username	migrate
+13c66d3b-7eb6-4c37-b466-b3e2010057b1	secret/infra/platform/harbor-ci	password	migrate
+eb5eb0e8-2a4a-4398-a756-b37000d87d64			keep
+c39086cc-e112-40eb-b19f-b37000d89090			keep
+5eeb43e8-4973-47f8-8bfe-b4ce0047b568			keep
+0393671f-6ef0-4650-be98-b364013f8644			keep
+52b44d60-7cab-429f-929a-b4340139b6d8			keep
+698da56c-a169-4837-93a1-b4f00107b513			keep
+826652fb-c615-4fe1-88c3-b4f000bf1f37			keep
+57ba07a6-2ac8-4022-b8ea-b4ef011b362e			keep
+592c8dfd-1622-47cb-abb9-b4f00103c2a3			keep
+c10c4263-7cda-4e7d-b71c-b4f100118590			keep
+44521c59-a994-4363-b681-b4f10011863e			keep
+549fe18f-afa9-477e-b4ce-b45f0033e8f2			keep
+b389e2ea-5b86-4bbf-b795-b45f00340001			keep
+1ebd34bf-bfb2-445b-b826-b48f006eba0c			keep
+070a1a26-0753-459e-9efd-b48e0079129f			keep
+74f97073-d0b0-4c8f-9314-b4f100a5969d			keep
+8fccf1ad-996a-4fb2-9d2f-b4f100a70220			keep
+ef959a79-7c97-466c-886e-b4f100c6e0fe			keep
+d655de34-1857-4697-bbce-b4f100c76ec6			keep
+dcb5a742-001d-4b04-9581-b4dd00263c30			keep
+c4779430-503a-4cc0-b4fd-b4dd00263d66			keep
+9e670097-d6fe-45f2-af5b-b4dd00306477			keep
