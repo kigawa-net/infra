@@ -2,7 +2,8 @@
 # modules/cloudflared の描画テスト(実機・秘密・ネットワークに触れない)。
 #  - config.yml.tpl / cloudflared.service.tpl を templatefile で描画して中身を見る
 #  - tunnel secret が config / unit に出ないこと(credentials JSON 以外に出ない)
-#  - setup script の構文と、checksum 検証・起動確認が入っていること
+#  - setup script の構文と、checksum 検証・起動確認・guard の timer 確認が入っていること
+#  - sealed-guard の振る舞い(200/429 は起動、503/停止は停止、認証なし)と timer の間隔
 set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -76,10 +77,29 @@ check "checksum が合うまで入れない" 1 "$(grep -c 'sha256sum -c' "$setup
 check "起動が active にならなければ失敗する" 1 "$(grep -c 'cloudflared が active になりません' "$setup")"
 check "credentials を 600 で置く" 1 "$(grep -c 'install -m 600' "$setup")"
 check "/etc/cloudflared は 700" 1 "$(grep -c 'chmod 700 /etc/cloudflared' "$setup")"
+check "guard を 755 で置く" 1 "$(grep -c 'install -m 755 "\$guard_src" "\$guard_dst"' "$setup")"
+check "guard の timer を有効化する" 1 "$(grep -c 'systemctl enable --now cloudflared-guard.timer' "$setup")"
+check "guard の timer が止まっていたら失敗する" 1 "$(grep -c 'cloudflared-guard.timer が active になりません' "$setup")"
+
+# --- sealed-guard(Sealed / 停止時は connector を止める。認証は使わない)
+guard="$mod/files/cloudflared-sealed-guard.sh"
+if bash -n "$guard" 2>/dev/null; then ok "guard script の構文"; else ng "guard script の構文"; fi
+check "裏側の health を見る" 1 "$(grep -c 'https://127.0.0.1:8200/v1/sys/health' "$guard")"
+check "active(200)は起動のまま" 1 "$(grep -c '"${code}" = "200"' "$guard")"
+check "standby(429)も捌けるので起動のまま" 1 "$(grep -c '"${code}" = "429"' "$guard")"
+check "不健康なら cloudflared を止める" 1 "$(grep -c 'systemctl stop cloudflared' "$guard")"
+check "健康なら止まっているときだけ起動する" 1 "$(grep -c 'systemctl start cloudflared' "$guard")"
+check "guard に認証は要らない" 0 "$(grep -c 'Authorization\|VAULT_TOKEN\|CF-Access' "$guard")"
+check "guard の unit は oneshot" 1 "$(grep -c '^Type=oneshot$' "$mod/files/cloudflared-guard.service.tpl")"
+check "guard の ExecStart" 1 "$(grep -c '^ExecStart=/usr/local/bin/cloudflared-sealed-guard.sh$' "$mod/files/cloudflared-guard.service.tpl")"
+check "guard は定期実行(30秒)" 1 "$(grep -c '^OnUnitActiveSec=30s$' "$mod/files/cloudflared-guard.timer.tpl")"
+check "guard の timer は自動起動" 1 "$(grep -c '^WantedBy=timers.target$' "$mod/files/cloudflared-guard.timer.tpl")"
 
 # --- module main.tf(秘密の扱い)
 check "trigger には秘密のハッシュだけ" 1 "$(grep -c 'credentials_sha = sha256(local.credentials)' "$mod/main.tf")"
 check "trigger に生の secret を入れない" 0 "$(grep -c 'tunnel_secret *= *var.tunnel_secret$' "$mod/main.tf" | head -1)"
+check "guard を変えたら入れ直す" 3 "$(grep -c 'guard_.*_sha *= *sha256(local.guard_' "$mod/main.tf")"
+check "guard をノードに送る" 3 "$(grep -c 'destination = "/tmp/cloudflared-sealed-guard.sh"\|destination = "/tmp/cloudflared-guard.service"\|destination = "/tmp/cloudflared-guard.timer"' "$mod/main.tf")"
 
 echo "---"
 echo "pass=$pass fail=$fail"

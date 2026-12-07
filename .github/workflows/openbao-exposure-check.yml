@@ -84,3 +84,70 @@ jobs:
           check_node 207.231.111.196 bao-02.kigawa.net
           check_node 143.203.220.195 bao-03.kigawa.net
           exit "${fail}"
+
+      # Tunnel 経路(#469 Phase 2)の監視。直 IP とは別に、外部から見える
+      # 本番経路(Cloudflare Access → Tunnel → connector → OpenBao)が
+      # 意図した形のままかを見る。秘密なしで走る部分と、Service Token が
+      # あるときだけ走る部分に分ける(fork PR でも前者は動く)。
+      - name: Tunnel 経路の検査 (bao.kigawa.net)
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -u
+          fail=0
+
+          # runner の DNS は内部(Knot)を引くことがあり、そのままだと社内の
+          # 別経路(wildcard の内部 A → クラスタ)に当たる。公開 DNS(1.1.1.1, DoH)で
+          # edge の IP を取って --resolve で外部経路を強制する(docs/ingress-routing.md)。
+          edge_ip=$(curl -sS -m 10 --resolve cloudflare-dns.com:443:1.1.1.1 \
+            "https://cloudflare-dns.com/dns-query?name=bao.kigawa.net&type=A" \
+            -H "accept: application/dns-json" 2>/dev/null \
+            | grep -o '"data":"[0-9][0-9.]*"' | head -1 | cut -d'"' -f4 || true)
+          if [ -z "${edge_ip}" ]; then
+            echo "::error::edge の IP が取れない(DoH 失敗)"
+            exit 1
+          fi
+          echo "edge: ${edge_ip}"
+          resolve="bao.kigawa.net:443:${edge_ip}"
+
+          # Access の deny が効いていること(秘密不要)。200 が返ったら
+          # Access が開いている(認可の前段が無い)ので即エラー。
+          # tunnel / connector が落ちていると 403 ではなく 5xx / 接続失敗になる。
+          code=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' \
+            --resolve "${resolve}" \
+            "https://bao.kigawa.net/v1/sys/health" 2>/dev/null || true)
+          if [ "${code}" = "403" ]; then
+            echo "ok: bao.kigawa.net は Access が拒否する(403)"
+          elif [ "${code}" = "200" ]; then
+            echo "::error::bao.kigawa.net が認証なしで 200 を返した(Access が開いている)"
+            fail=1
+          else
+            echo "::error::bao.kigawa.net が想定外(${code:-接続失敗}。Access / Tunnel / connector の停止か)"
+            fail=1
+          fi
+
+          # Service Token があれば tunnel の裏まで届くこと。
+          # secret が無い環境(fork PR など)では飛ばす。
+          if [ -z "${CF_ACCESS_CLIENT_ID:-}" ] || [ -z "${CF_ACCESS_CLIENT_SECRET:-}" ]; then
+            echo "skip: Service Token が無いので認証付きの検査を飛ばす"
+          else
+            body=$(mktemp)
+            trap 'rm -f "${body}"' EXIT
+            tcode=$(curl -sS -m 15 -o "${body}" -w '%{http_code}' \
+              --resolve "${resolve}" \
+              -H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}" \
+              -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}" \
+              "https://bao.kigawa.net/v1/sys/health" 2>/dev/null || true)
+            # 200(active)も 429(standby。active に転送するので捌ける)も健康。
+            # どちらも裏の OpenBao の応答なので、本文に sealed:false があること。
+            # (edge の rate limit の 429 は本文が別物なので、ここで弾ける)
+            if { [ "${tcode}" = "200" ] || [ "${tcode}" = "429" ]; } && grep -q '"sealed":false' "${body}"; then
+              echo "ok: tunnel 経由で health が ${tcode}(Sealed なし)"
+            else
+              echo "::error::tunnel 経由の health が想定外(${tcode:-接続失敗}。Sealed / connector 停止か)"
+              head -c 300 "${body}" || true
+              fail=1
+            fi
+          fi
+          exit "${fail}"

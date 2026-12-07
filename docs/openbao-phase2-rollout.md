@@ -10,7 +10,7 @@
 |---|---|
 | 8200 の公開 listener | **意図的に公開**（Forgejo PR #20）。`host-hardening` の `tcp_ports_on_public_interface` が ufw を許可、`openbao.hcl.tpl` が `${host}:8200` を描く |
 | DNS | `bao-02.kigawa.net` / `bao-03.kigawa.net` に A 記録（**proxied なし**）。`bao.kigawa.net` は **CNAME → openbao Tunnel（proxied）**（2026-12-07、`hardware/dns/records.yaml`）。connector が無いうちは通らない。なお wildcard `*.kigawa.net` → `web-base` 経由で到達する k8s の Ingress `openbao`（`kigawa-net-k8s/openbao/ingress.yaml`、bao-01 の `ui = false`）も残っているが、CNAME が優先され使われない（CNAME を消せばこちらに戻れる）。**内部 DNS（Knot）にはこのレコードが無い**ので、社内からは `10.0.0.240`（wildcard の内部 A）に解決され、経路もクラスタ側のまま（`/ui/` は 404） |
-| Cloudflare Access / Tunnel | **IaC 化済み**（`hardware/cloudflare/openbao-edge.tf`、2026-12-07 apply 済み）。トンネル1本・Service Token1本・Access アプリ1件（既定 deny + CI 用ポリシー）。人間用 Google SSO ポリシーは IdP 次第で別 PR |
+| Cloudflare Access / Tunnel | **IaC 化済み**（`hardware/cloudflare/openbao-edge.tf`、2026-12-07 apply 済み）。トンネル1本・Service Token1本・Access アプリ1件（既定 deny + CI 用ポリシー）。人間用 Google SSO ポリシーは IdP 次第で別 PR。Sealed 対策は各 connector の sealed-guard（`hardware/modules/cloudflared`、30秒ごとに health を見て起こす/止める） |
 | Cloudflare API トークン（入口用） | `hardware/cloudflare/openbao-edge-token.tf` の `cloudflare_account_token.openbao_edge` で**自動発行**。Tunnel / Zero Trust / Access の Read+Write のみを持つ専用トークンで、値は BWS（`scripts/openbao-edge-token-sync.sh`）に保存、ID は `var.openbao_edge_api_token_bitwarden_id`。既存トークン（DNS / zone / R2）は権限変更なし |
 | OpenBao の管理者 | root token は初期設定後に失効済み（設計どおり）。管理者は `auth/oidc-google` 経由 = **人間がログインして短命 token を取る**。break-glass は Unseal 鍵保持者3名の `generate-root` |
 | CI 認証の IaC | `platform/openbao-config/`（jwt-github + Role + Policy）。**適用は未実施**（上記の管理者 token が要る） |
@@ -18,9 +18,10 @@
 
 ## 1. 入口を作る（Cloudflare 側。OpenBao の管理者 token は不要）
 
-**2026-12-07 以降は 1〜3 が `hardware/cloudflare/openbao-edge.tf` にある**（専用トークンは
-`openbao-edge-token.tf` が発行、BWS 同期は `scripts/openbao-edge-token-sync.sh`）。
-以下は「CI の apply で何が起きるか」の説明と、まだ手作業の項目（5）の手順。
+**2026-12-07 以降は 1〜3 と 5 が IaC にある**（専用トークンは
+`openbao-edge-token.tf` が発行、BWS 同期は `scripts/openbao-edge-token-sync.sh`、
+Sealed 対策は `hardware/modules/cloudflared` の sealed-guard）。
+以下は「CI の apply で何が起きるか」の説明。
 
 1. **Service Token を発行**（IaC: `cloudflare_zero_trust_access_service_token.openbao_ci`）。値は
    `terraform output -raw openbao_access_service_token` から、**`CF_ACCESS_CLIENT_ID` /
@@ -45,11 +46,20 @@
    （先に足すと connector が無いうちに外部経路だけ切り替わる）。
    足すまで既存の経路（wildcard → web-base / 直 IP / `bao-02.kigawa.net`）は一切変わらない。
    2 台目（bao-03）はこの後でもよい。
-5. Cloudflare 側で tunnel の health check を設定し、Sealed / 停止したノードへ流さない。
+5. Sealed / 停止したノードへ流さない（IaC: `hardware/modules/cloudflared` の
+   sealed-guard。2026-12-07 追加）。Cloudflare 側に origin の health check が無い
+   ため（Tunnel は繋がっている connection に振るだけ）、各ノードで
+   `cloudflared-sealed-guard.sh` が 30 秒ごとに裏の `/v1/sys/health` を見て、
+   `200`(active) / `429`(standby) のときだけ connector を起こす。
+   `503`(sealed) / `501` / 接続不可なら止め、Tunnel の connection を消して
+   残りの connector にだけ流す。認証は使わない（health は未認証で返る）。
+   auto-unseal で復旧すれば起こすので通常は人の手が要らない。
+   監視は `openbao-exposure-check.yml` の「Tunnel 経路の検査」（下の確認を CI が毎時実施）。
 
 **確認**: `curl --resolve bao.kigawa.net:443:<Cloudflare IP> https://bao.kigawa.net/ui/` が
 Service Token なしでは 403（Access が拒否）、付けると 200。
-詳細な疎通は `docs/ingress-routing.md` の「外部の経路」に従う。
+runner の DNS は内部(Knot)を引くことがあるため、CI では公開 DNS(DoH)で edge の IP を
+取って `--resolve` で外部経路を強制する。詳細な疎通は `docs/ingress-routing.md` の「外部の経路」に従う。
 
 ## 2. JWT 認証を入れる（`platform/openbao-config`）
 
@@ -92,8 +102,12 @@ unset BAO_TOKEN VAULT_TOKEN
 ## 5. 監視と受け入れ条件
 
 - `auth/jwt-github` の login 失敗の急増、token 発行数（設計 §2）。
-- OpenBao の Sealed（最重要、既存の sealed alert が担当）。
+- OpenBao の Sealed（最重要、既存の sealed alert が担当）。sealed-guard が
+  connector を止めるので、Sealed 中は Tunnel 経由の health が 200 でなくなる。
 - Access / Tunnel の停止（外部経路が止まる。復旧は WireGuard 経由）。
+  `openbao-exposure-check.yml` の「Tunnel 経路の検査」が毎時（と main push で）見る:
+  token なし 403（Access の deny）+ Service Token 付き 200・Sealed なし。
+  runner の DNS が内部を引いても DoH + `--resolve` で外部経路を強制する。
 - 受け入れ条件は設計 §8 の対応表をそのまま使う。
 
 ## ロールバック
