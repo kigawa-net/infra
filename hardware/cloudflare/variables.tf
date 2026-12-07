@@ -27,6 +27,14 @@ variable "openbao_hostname" {
   }
 }
 
+variable "openbao_edge_api_token_bitwarden_id" {
+  description = "Tunnel / Access 用トークン(openbao-edge-terraform)の BWS の ID。空のときは openbao_edge の provider と Tunnel / Access のリソースを飛ばす。ID の付け替えは scripts/openbao-edge-token-sync.sh が使う"
+  type        = string
+  # 2026-12-07 に scripts/openbao-edge-token-sync.sh が BWS に作った secret の ID。
+  # 値のローテーションも同じスクリプト(update の場合)で行う。
+  default = "5e65be41-a6bb-423a-a4ef-b5190079325c"
+}
+
 variable "r2_tokens" {
   description = "Terraform が発行する R2 API トークン (S3 資格情報) の定義。key=用途名、bucket=R2 バケット名"
   type = map(object({
