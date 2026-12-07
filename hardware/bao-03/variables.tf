@@ -293,3 +293,9 @@ variable "sealed_alert_webhook_bitwarden_id" {
   type        = string
   default     = "adf0c150-5733-4402-893b-b50d003779e2"
 }
+
+variable "cloudflared_enabled" {
+  description = "OpenBao の tunnel connector(cloudflared)を入れるか(#469 Phase 2)。hardware/cloudflare に Tunnel が作られていることが前提。1台ずつ有効にする"
+  type        = bool
+  default     = false
+}

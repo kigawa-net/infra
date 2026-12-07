@@ -308,3 +308,42 @@ module "gre_overlay" {
     { name = "k8s2", local = "10.250.0.31", remote = "10.250.0.13", address = "172.31.250.10/31" },
   ]
 }
+
+# OpenBao の外部入口の connector(#469 Phase 2、設計 §1)。
+# cloudflared_enabled(既定 false)のときだけ hardware/cloudflare の state を読み、
+# connector を入れる。state を読む data source も count で切るので、
+# 無効の間は main の plan に影響しない。
+data "terraform_remote_state" "cloudflare" {
+  count = var.enabled && var.cloudflared_enabled ? 1 : 0
+
+  backend = "s3"
+  config = {
+    bucket = "infra"
+    key    = "hardware/cloudflare/terraform.tfstate"
+    region = "auto"
+    endpoints = {
+      s3 = "https://e9f30fd43ef4cc3d46050e34dad5c811.r2.cloudflarestorage.com"
+    }
+    skip_credentials_validation = true
+    skip_metadata_api_check     = true
+    skip_region_validation      = true
+    skip_requesting_account_id  = true
+    use_path_style              = true
+  }
+}
+
+module "cloudflared" {
+  source     = "../modules/cloudflared"
+  count      = var.enabled && var.cloudflared_enabled ? 1 : 0
+  depends_on = [module.host_hardening]
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key[0].result.value
+
+  tunnel_id     = data.terraform_remote_state.cloudflare[0].outputs.openbao_tunnel.id
+  tunnel_secret = data.terraform_remote_state.cloudflare[0].outputs.openbao_tunnel.secret
+  account_id    = data.terraform_remote_state.cloudflare[0].outputs.openbao_tunnel.account_id
+  hostname      = data.terraform_remote_state.cloudflare[0].outputs.openbao_tunnel.hostname
+  fqdn          = var.fqdn
+}

@@ -24,6 +24,7 @@ tests=(
   hardware/k8s-worker5/test-maas-shutdown-target.sh
 
   hardware/modules/apt-upgrade-window/test-apt-upgrade-window.sh
+  hardware/modules/cloudflared/test-cloudflared.sh
   hardware/modules/etcd-backup/test-etcd-backup.sh
   hardware/modules/frr-overlay-peer/test-frr-overlay-peer.sh
   hardware/modules/gre-overlay-tunnel/test-gre-overlay.sh
