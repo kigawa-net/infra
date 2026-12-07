@@ -286,5 +286,5 @@ variable "cloudflared_enabled" {
   description = "OpenBao の tunnel connector(cloudflared)を入れるか(#469 Phase 2)。hardware/cloudflare に Tunnel が作られていることが前提。1台ずつ有効にする"
   type        = bool
   # 2026-12-07: bao-02 を最初の1台にする(カナリア)。疎通を確認してから bao-03 を有効にする。
-  default     = true
+  default = true
 }
