@@ -297,5 +297,6 @@ variable "sealed_alert_webhook_bitwarden_id" {
 variable "cloudflared_enabled" {
   description = "OpenBao の tunnel connector(cloudflared)を入れるか(#469 Phase 2)。hardware/cloudflare に Tunnel が作られていることが前提。1台ずつ有効にする"
   type        = bool
-  default     = false
+  # 2026-12-07: bao-02 で tunnel に繋がることと外部疎通(403/200)を確認した後の2台目。
+  default     = true
 }
