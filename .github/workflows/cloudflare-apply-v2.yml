@@ -18,6 +18,10 @@ on:
     branches: [main]
     paths:
       - 'hardware/cloudflare/**'
+      # records.yaml は hardware/cloudflare/main.tf が yamldecode で読む唯一の情報源。
+      # ここで拾わないと DNSだけの変更が誰にも apply されない
+      # (terraform-v2.yml は push 時に cloudflare を対象外にしているため)。
+      - 'hardware/dns/**'
       - '.github/workflows/cloudflare-apply-v2.yml'
   workflow_dispatch:
     inputs:
