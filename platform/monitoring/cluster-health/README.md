@@ -33,3 +33,14 @@ nearfull は**バックフィルも止める**ので、リカバリ中のクラ�
 ArgoCD は `https://github.com/kigawa-net/infra.git` を無認証で取得できます。
 
 ルールを変更するときは、このディレクトリを編集して main にマージしてください。
+
+## テスト
+
+PromQL の単体テストは `tests/` に置く（k8s-system から移設、2026-12-07）。
+
+```sh
+bash platform/monitoring/cluster-health/tests/run-forgejo-backup-tests.sh
+```
+
+promtool が無ければ `docker run prom/prometheus` で実行する。
+PR と main  push で `.github/workflows/prometheus-rule-tests.yml` が自動実行する。

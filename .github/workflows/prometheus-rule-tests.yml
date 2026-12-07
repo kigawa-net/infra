@@ -1,0 +1,32 @@
+name: Prometheus rule tests
+
+# PrometheusRule の PromQL 単体テスト(promtool)。秘密に触れないため fork PR でも実行できる。
+on:
+  pull_request:
+    paths:
+      - 'platform/monitoring/**'
+      - '.github/workflows/prometheus-rule-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'platform/monitoring/**'
+      - '.github/workflows/prometheus-rule-tests.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: prometheus-rule-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  promtool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: PyYAML を入れる
+        run: python3 -m pip install --user pyyaml || python3 -m pip install --break-system-packages pyyaml
+      - name: ルールテスト
+        run: bash platform/monitoring/cluster-health/tests/run-forgejo-backup-tests.sh
