@@ -41,8 +41,11 @@ check() { # check <name> <expected> <actual>
   if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2' got '$3'"; fail=1; fi
 }
 csv="$repo/scripts/secrets-to-migrate.csv"
-cf1=592c8dfd-1622-47cb-abb9-b4f00103c2a3
+# 期待値は CSV から導く(ハードコードしない。CSV の差し替えに追従させる)
+cf1=$(tail -n +2 "$csv" | head -1 | cut -d, -f1)
 cf2=2ca12501-85e3-4b5b-a4e7-b4a201031365
+n_rows=$(tail -n +2 "$csv" | grep -c .)
+cf_cloudflare=$(grep -m1 'cloudflare-api' "$csv" | cut -d, -f1)
 
 # migrate: dry-run は書き込まず、値を出力しない
 out=$("$repo/scripts/migrate-secrets-to-openbao.sh" --dry-run "$csv" 2>&1); rc=$?
@@ -50,16 +53,16 @@ check "dry-run rc" 0 "$rc"
 check "dry-run no writes" "" "$(ls "$tmp/store")"
 check "dry-run no leak" 0 "$(printf '%s' "$out" | grep -c SECRET-)"
 
-# execute: 7 件中、同一パスの重複 1 件はスキップ
+# execute: 全件書き込み(同一パスの重複は無い)
 out=$("$repo/scripts/migrate-secrets-to-openbao.sh" --execute "$csv" 2>&1); rc=$?
 check "execute rc" 0 "$rc"
 check "execute no leak" 0 "$(printf '%s' "$out" | grep -c SECRET-)"
-check "execute summary" "summary: execute=6 skipped=1 failed=0" "$(printf '%s' "$out" | tail -1)"
-check "value stored" "SECRET-$cf1" "$(cat "$tmp/store/secret_infra_hardware_cloudflare-api/token")"
+check "execute summary" "summary: execute=$n_rows skipped=0 failed=0" "$(printf '%s' "$out" | tail -1)"
+check "value stored" "SECRET-$cf_cloudflare" "$(cat "$tmp/store/secret_infra_hardware_cloudflare-api/token")"
 
 # 再実行は全スキップ(冪等)
 out=$("$repo/scripts/migrate-secrets-to-openbao.sh" --execute "$csv" 2>&1)
-check "idempotent" "summary: execute=0 skipped=7 failed=0" "$(printf '%s' "$out" | tail -1)"
+check "idempotent" "summary: execute=0 skipped=$n_rows failed=0" "$(printf '%s' "$out" | tail -1)"
 
 # secret_get_value
 get() {

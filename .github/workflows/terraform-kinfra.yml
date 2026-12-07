@@ -96,8 +96,10 @@ jobs:
           BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
         run: |
           # bws の一時的な 503 で空のパスワードのまま進まないよう、再試行ヘルパーを使う(lib/bws-retry.sh)
+          # 移行済みの値は OpenBao から読む(lib/secret-get.sh、既定 bws で従来通り)。
           source "$GITHUB_WORKSPACE/lib/bws-retry.sh"
-          keycloak_admin_password=$(bws_get_value e38ac3a1-1988-44a4-8421-b47000d79995)
+          source "$GITHUB_WORKSPACE/lib/secret-get.sh"
+          keycloak_admin_password=$(secret_get_value e38ac3a1-1988-44a4-8421-b47000d79995)
           echo "TF_VAR_keycloak_admin_password=${keycloak_admin_password}" >> "$GITHUB_ENV"
 
       # kinfra sub plan/sub apply は kinfra login (git clone) を経由せず、
