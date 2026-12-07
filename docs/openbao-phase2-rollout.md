@@ -9,7 +9,7 @@
 | 項目 | 状態 |
 |---|---|
 | 8200 の公開 listener | **意図的に公開**（Forgejo PR #20）。`host-hardening` の `tcp_ports_on_public_interface` が ufw を許可、`openbao.hcl.tpl` が `${host}:8200` を描く |
-| DNS | `bao-02.kigawa.net` / `bao-03.kigawa.net` に A 記録（**proxied なし**）。`bao.kigawa.net` は**未作成**（Access 用の新規ホスト名なので既存に影響しない） |
+| DNS | `bao-02.kigawa.net` / `bao-03.kigawa.net` に A 記録（**proxied なし**）。`bao.kigawa.net` は **CNAME → openbao Tunnel（proxied）**（2026-12-07、`hardware/dns/records.yaml`）。connector が無いうちは通らない。なお wildcard `*.kigawa.net` → `web-base` 経由で到達する k8s の Ingress `openbao`（`kigawa-net-k8s/openbao/ingress.yaml`、bao-01 の `ui = false`）も残っているが、CNAME が優先され使われない（CNAME を消せばこちらに戻れる）。**内部 DNS（Knot）にはこのレコードが無い**ので、社内からは `10.0.0.240`（wildcard の内部 A）に解決され、経路もクラスタ側のまま（`/ui/` は 404） |
 | Cloudflare Access / Tunnel | **IaC 化済み**（`hardware/cloudflare/openbao-edge.tf`、2026-12-07 apply 済み）。トンネル1本・Service Token1本・Access アプリ1件（既定 deny + CI 用ポリシー）。人間用 Google SSO ポリシーは IdP 次第で別 PR |
 | Cloudflare API トークン（入口用） | `hardware/cloudflare/openbao-edge-token.tf` の `cloudflare_account_token.openbao_edge` で**自動発行**。Tunnel / Zero Trust / Access の Read+Write のみを持つ専用トークンで、値は BWS（`scripts/openbao-edge-token-sync.sh`）に保存、ID は `var.openbao_edge_api_token_bitwarden_id`。既存トークン（DNS / zone / R2）は権限変更なし |
 | OpenBao の管理者 | root token は初期設定後に失効済み（設計どおり）。管理者は `auth/oidc-google` 経由 = **人間がログインして短命 token を取る**。break-glass は Unseal 鍵保持者3名の `generate-root` |
@@ -23,8 +23,12 @@
 以下は「CI の apply で何が起きるか」の説明と、まだ手作業の項目（5）の手順。
 
 1. **Service Token を発行**（IaC: `cloudflare_zero_trust_access_service_token.openbao_ci`）。値は
-   `terraform output -raw openbao_access_service_token` から GitHub の Repository Secrets に1つだけ置く。
-   組織共通・ローテーション可能（設計 §1）。
+   `terraform output -raw openbao_access_service_token` から、**`CF_ACCESS_CLIENT_ID` /
+   `CF_ACCESS_CLIENT_SECRET`** として置く（2026-12-07 設置済み）:
+   GitHub の Repository Secrets（`kigawa-net/infra`）と、Forgejo の **Organization Secrets**
+   （`kigawa-net`。主要 CI はこちら）の両方。組織共通・ローテーション可能（設計 §1）。
+   ローテ時は `terraform apply -replace='cloudflare_zero_trust_access_service_token.openbao_ci[0]'`
+   で作り直し、**両方の secret を上書きしてから**旧値を使う workflow を止める。
 2. **Access アプリを `bao.kigawa.net` で作成**（IaC）。ポリシーは (a) CI 用 Service Token（IaC 済み）、
    (b) 人間用 Google SSO。既定 deny。Google IdP が未設定なら (b) は後回しにできる
    （(a) だけでも CI は動く。人間の UI は一旦直 IP のまま）。
@@ -36,8 +40,11 @@
    - `cloudflared` は systemd で。`hardware/modules/cloudflared` を使う。
      **1台ずつ**適用して疎通を確認してから次へ（OpenBao と同じカナリア順）。
      有効化は `cloudflared_enabled = true`（既定 false）。
-4. DNS に `CNAME bao.kigawa.net → <tunnel-id>.cfargotunnel.com`（proxied）を**最後に**足す。
-   足すまで既存の経路（直 IP / `bao-02.kigawa.net`）は一切変わらない。
+4. DNS に `CNAME bao.kigawa.net → <tunnel-id>.cfargotunnel.com`（proxied）を足す。
+   **1 台目の connector（bao-02）が tunnel に繋がったことを確認してから**足す
+   （先に足すと connector が無いうちに外部経路だけ切り替わる）。
+   足すまで既存の経路（wildcard → web-base / 直 IP / `bao-02.kigawa.net`）は一切変わらない。
+   2 台目（bao-03）はこの後でもよい。
 5. Cloudflare 側で tunnel の health check を設定し、Sealed / 停止したノードへ流さない。
 
 **確認**: `curl --resolve bao.kigawa.net:443:<Cloudflare IP> https://bao.kigawa.net/ui/` が

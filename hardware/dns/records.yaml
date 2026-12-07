@@ -401,6 +401,27 @@ records:
       proxied: false
     ingress: false
 
+  # OpenBao の入口 (kigawa-net/infra#469 Phase 2)。Tunnel へのルーティングは
+  # この proxied CNAME が前提になるので、connector の疎通確認の前に要る。
+  # 値の tunnel id は hardware/cloudflare/openbao-edge.tf の
+  # cloudflare_zero_trust_tunnel_cloudflared.openbao の id (tunnel を作り直すと変わる)。
+  # connector が無いうちは通らないが、新規ホスト名なので既存の経路には影響しない。
+  #
+  # ingress は true: kigawa-net-k8s の Ingress `openbao`(bao.kigawa.net → service
+  # openbao:8200、2026-12-07 作成)がクラスタに存在するため。この CNAME で
+  # Tunnel に流した後はその Ingress は使われないが、CNAME を消せば
+  # wildcard → haproxy → その Ingress に戻れる(ロールバック経路)。
+  # check-ingress.py は「Ingress オブジェクトの存在」だけを見るので true が正。
+  - id: "bao"
+    zone: kigawa.net
+    name: "bao"
+    public:
+      type: "CNAME"
+      content: "04e6cdd2-d443-4536-8999-586a2a90133c.cfargotunnel.com"
+      ttl: 1
+      proxied: true
+    ingress: true
+
   # --- 内部 DNS のみ (公開 DNS には出さない) ---
   - id: "ns"
     zone: kigawa.net
