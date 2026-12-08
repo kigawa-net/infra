@@ -1,0 +1,90 @@
+# kigawa-net/infra の Terraform CI (GitHub-hosted ubuntu-latest) が
+# platform/argocd-ci を apply するために使う専用 ServiceAccount と最小 RBAC。
+#
+# 背景: ubuntu-latest からはクラスタへ届かず、argocd-ci の CI が
+# `http://localhost:80 connection refused` で失敗していた (2026-12-07)。
+# #164 当時の in-cluster ARC runner では動いていたが、issue #100 対応の
+# ubuntu-latest 移行で壊れた。CI から WireGuard ピア (172.31.254.23。
+# hardware/ionos の infra_terraform_k8sapi_wireguard_*) 経由で
+# k8s API (10.0.0.100:6443) へ到達し、この SA のトークンで認証する。
+# 手順は kigawa-net-k8s の ci-wireguard-dryrun と同じ。
+#
+# 権限 (最小。delete なし。terraform destroy は CI で実行しない):
+#   - argocd ns: configmaps + secrets の get/list/create/update/patch
+#     (kubernetes_config_map_v1_data 2 件と core=true の argocd provider が読む
+#     argocd-cm / argocd-rbac-cm、token 発行が触る Secret 用)
+#   - arc-runners ns: serviceaccounts + secrets の get/list/create/update/patch
+#     (kigawa-net-k8s-ci-dryrun の SA + token Secret 用)
+#
+# 適用 (初回と RBAC 変更時。クラスタへ届く環境から手動で実行する):
+#   kubectl --context=prod apply -f infra-terraform-argocd-ci.yml
+# トークンの BWS 登録 (token Secret が埋まるのを待ってから):
+#   kubectl --context=prod -n arc-runners get secret infra-terraform-argocd-ci-token -o jsonpath='{.data.token}' | base64 -d
+#   で取り出し、BWS secret `infra-terraform-argocd-ci-token` (infra プロジェクト)へ格納する。
+#   値は再取得できるが (Secret に残る)、BWS を正本とする。
+#
+# このファイル自体は GitOps 管理外 (ArgoCD の管理対象にすると、CI 用の
+# bootstrap と通常の宣言的管理が循環するため)。変更時は上記の手動適用と
+# このファイルの更新を両方行う。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: infra-terraform-argocd-ci
+  namespace: arc-runners
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: infra-terraform-argocd-ci-token
+  namespace: arc-runners
+  annotations:
+    kubernetes.io/service-account.name: infra-terraform-argocd-ci
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: infra-terraform-argocd-ci
+  namespace: argocd
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["get", "list", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: infra-terraform-argocd-ci
+  namespace: arc-runners
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts", "secrets"]
+    verbs: ["get", "list", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: infra-terraform-argocd-ci
+  namespace: argocd
+subjects:
+  - kind: ServiceAccount
+    name: infra-terraform-argocd-ci
+    namespace: arc-runners
+roleRef:
+  kind: Role
+  name: infra-terraform-argocd-ci
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: infra-terraform-argocd-ci
+  namespace: arc-runners
+subjects:
+  - kind: ServiceAccount
+    name: infra-terraform-argocd-ci
+    namespace: arc-runners
+roleRef:
+  kind: Role
+  name: infra-terraform-argocd-ci
+  apiGroup: rbac.authorization.k8s.io

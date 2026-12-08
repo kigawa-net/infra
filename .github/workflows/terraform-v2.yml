@@ -362,6 +362,77 @@ jobs:
           done
           sudo wg show
 
+      # platform/argocd-ci は kubernetes/argocd provider で k8s API
+      # (10.0.0.100:6443)へ直接届く必要がある(SSH では足りない)。
+      # 2026-12-07 の main 失敗(`http://localhost:80 connection refused`)の対応。
+      # kigawa-net-k8s の dry-run CI と同じ方式: 専用 WG ピア + 専用 SA の kubeconfig。
+      # SSH 用の wg0(172.31.254.21)とは別インターフェース wg1(172.31.254.23)を使い、
+      # 同時実行の奪い合いを避ける(既存方針)。
+      - name: k8s API への WireGuardトンネルを張る (platform/argocd-ci 用)
+        if: matrix.runner == 'ubuntu-latest' && matrix.dir == 'platform' && matrix.module == 'argocd-ci' && vars.CI_IN_CLUSTER != 'true'
+        env:
+          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+        run: |
+          command -v wg >/dev/null || sudo apt-get install -y -q wireguard
+          source "$GITHUB_WORKSPACE/lib/bws-retry.sh"
+          PRIVATE_KEY=$(bws_get_value 706df0c4-0b0a-4030-98ff-b51a01297856)
+          sudo install -d -m 700 /etc/wireguard
+          sudo tee /etc/wireguard/wg1.conf > /dev/null <<WG_EOF
+          [Interface]
+          Address = 172.31.254.23/24
+          PrivateKey = ${PRIVATE_KEY}
+
+          [Peer]
+          PublicKey = OH5QiXaMfpmH8nHVU1ONnfom4BZcq4zx5Ux6R6R4LRo=
+          AllowedIPs = 172.31.254.0/24, 10.0.0.0/24
+          Endpoint = 74.208.55.86:51820
+          PersistentKeepalive = 25
+          WG_EOF
+          sudo chmod 600 /etc/wireguard/wg1.conf
+          sudo wg-quick up wg1
+          # k8s API 用トンネルにフォールバックは無い。届かなければここで止める
+          # (SSH 用トンネルとは違い、後続の terraform で誤魔化せないため)。
+          ok=0
+          for i in $(seq 1 10); do
+            if ping -c 1 -W 2 10.0.0.100; then
+              echo "10.0.0.100 reachable via wg1"
+              ok=1
+              break
+            fi
+            echo "retry $i..."
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::10.0.0.100 に wg1 経由で届きません(ionos のピア 172.31.254.23 が未適用か、経路の問題)"
+            sudo wg show wg1 || true
+            exit 1
+          fi
+          sudo wg show wg1
+
+      # 上のトンネル経由で k8s API に届く kubeconfig を書く。
+      # provider は `~/.kube/config` を読む(versions.tf)。CA ピンニングで検証する
+      # (k8s リポジトリの insecure-skip-tls-verify より強い)。
+      # Secret 3 点の BWS ID は platform/argocd-ci/bootstrap/ を参照。
+      - name: kubeconfig を書く (platform/argocd-ci 用)
+        if: matrix.runner == 'ubuntu-latest' && matrix.dir == 'platform' && matrix.module == 'argocd-ci' && vars.CI_IN_CLUSTER != 'true'
+        env:
+          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+        run: |
+          source "$GITHUB_WORKSPACE/lib/bws-retry.sh"
+          TOKEN=$(bws_get_value 629c9abc-5345-4b0d-aea0-b51a0129d6d0)
+          echo "::add-mask::$TOKEN"
+          install -d -m 700 ~/.kube
+          bws_get_value 930fefb5-3e2d-48ce-8cc6-b51a0129b6b3 > ~/.kube/k8sapi-ca.crt
+          chmod 600 ~/.kube/k8sapi-ca.crt
+          kubectl config set-cluster k8sapi --server=https://10.0.0.100:6443 --certificate-authority="$HOME/.kube/k8sapi-ca.crt" --embed-certs=true
+          kubectl config set-credentials infra-terraform-argocd-ci --token="$TOKEN"
+          kubectl config set-context infra-terraform-argocd-ci --cluster=k8sapi --user=infra-terraform-argocd-ci
+          kubectl config use-context infra-terraform-argocd-ci
+          # 疎通と最小権限の煙試験。失敗したら後続の terraform を回さない。
+          [ "$(kubectl auth can-i get configmaps -n argocd)" = "yes" ] || { echo "::error::configmaps の get が許可されていません"; exit 1; }
+          [ "$(kubectl auth can-i delete configmaps -n argocd)" = "no" ] || { echo "::error::delete が許可されています(最小権限違反)"; exit 1; }
+          kubectl get ns argocd arc-runners
+
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: "~> 1.13"
@@ -519,6 +590,10 @@ jobs:
       - name: WireGuardトンネルを閉じる (k8s1/k8s2/k8s4到達用)
         if: always() && matrix.runner == 'ubuntu-latest' && vars.CI_IN_CLUSTER != 'true'
         run: sudo wg-quick down wg0 || true
+
+      - name: k8s API 用 WireGuardトンネルを閉じる (platform/argocd-ci 用)
+        if: always() && matrix.runner == 'ubuntu-latest' && matrix.dir == 'platform' && matrix.module == 'argocd-ci' && vars.CI_IN_CLUSTER != 'true'
+        run: sudo wg-quick down wg1 || true
 
       - name: EasyTier のオーバーレイから抜ける
         if: always() && matrix.runner == 'ubuntu-latest' && vars.CI_IN_CLUSTER != 'true'
