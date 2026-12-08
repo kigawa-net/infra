@@ -1,0 +1,128 @@
+name: OpenBao config
+
+# platform/openbao-config を WIF で plan / apply する(設計 §5)。
+# CI は GitHub OIDC の JWT で login し、`terraform` Role の短命 token を取る。
+# 管理者 token は使わない。
+#
+# - main への push(この配下の変更)と手動実行だけ。PR では走らない
+#   (Role の bound_claims が ref=main のため、他 ref では login できない)。
+# - backend 未適用の間は login が失敗する。初回は人間が branch から直接 apply し
+#   (README「初回の Bootstrap」)、マージ後にこの workflow が No changes になる。
+# - OpenBao へは bao-02 の SSH forward 経由(Access を通らないので provider に
+#   ヘッダ設定は要らない)。VAULT_TLS_SERVER_NAME で証明書の名前検証を通す。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'platform/openbao-config/**'
+      - '.github/workflows/openbao-config.yml'
+  workflow_dispatch:
+
+# R2 の state にはロックが無いので直列化する(terraform-v2 と同じ理由 #414)。
+# cancel-in-progress は false(途中で止めると中途半端になる)。
+concurrency:
+  group: openbao-config-apply
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+      VAULT_ADDR: https://127.0.0.1:18200
+      VAULT_TLS_SERVER_NAME: bao-02.kigawa.net
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "~> 1.13"
+          terraform_wrapper: false
+      - name: Install bws CLI
+        run: ./scripts/install-bws.sh
+
+      - name: SSH forward を張る (bao-02 の loopback へ)
+        run: |
+          set -u
+          source ./lib/bws-retry.sh
+          key_file=$(mktemp)
+          chmod 600 "$key_file"
+          # bao-02 の SSH 秘密鍵。使い終わったら消す(回収は BWS でできる)。
+          bws_get_value "826652fb-c615-4fe1-88c3-b4f000bf1f37" > "$key_file"
+          echo "SSH_KEY_FILE=${key_file}" >> "$GITHUB_ENV"
+          # 終わったら消す(失敗時も)。forward の停止は最後のステップ。
+          trap 'rm -f "$key_file"' EXIT
+          ssh -fN -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o ConnectTimeout=15 -L 127.0.0.1:18200:127.0.0.1:8200 -i "$key_file" root@207.231.111.196
+          for _ in $(seq 1 30); do
+            if (echo >/dev/tcp/127.0.0.1/18200) 2>/dev/null; then
+              echo "ok: forward が張れた"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::SSH forward が張れない"
+          exit 1
+
+      - name: OpenBao にログインする (GitHub OIDC → terraform Role)
+        env:
+          # platform/openbao-config の jwt_audience と一致させること。
+          JWT_AUDIENCE: bao.kigawa.net
+        run: |
+          set -u
+          oidc=$(curl -sSf -m 15 -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${JWT_AUDIENCE}" 2>/dev/null \
+            | grep -o '"value":"[^"]*"' | head -1 | cut -d'"' -f4 || true)
+          if [ -z "${oidc:-}" ]; then
+            echo "::error::GitHub の ID トークンが取れない"
+            exit 1
+          fi
+          echo "::add-mask::${oidc}"
+          body=$(mktemp)
+          trap 'rm -f "${body}"' EXIT
+          code=$(curl -sS -m 15 -o "${body}" -w '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' \
+            --data "$(printf '{"role": "terraform", "jwt": "%s"}' "${oidc}")" \
+            "${VAULT_ADDR}/v1/auth/jwt-github/login" 2>/dev/null || true)
+          unset oidc
+          if [ "${code}" != "200" ]; then
+            echo "::error::login が 200 でない(${code:-接続失敗}。backend 未適用なら README「初回の Bootstrap」が先)"
+            head -c 300 "${body}" || true
+            echo
+            exit 1
+          fi
+          token=$(grep -o '"client_token":"[^"]*"' "${body}" | head -1 | cut -d'"' -f4 || true)
+          if [ -z "${token:-}" ]; then
+            echo "::error::login は 200 だが client_token が無い"
+            exit 1
+          fi
+          echo "::add-mask::${token}"
+          echo "VAULT_TOKEN=${token}" >> "$GITHUB_ENV"
+          unset token
+          echo "ok: terraform Role で login できた"
+
+      - name: Terraform Init
+        run: ./platform/run.sh openbao-config init -input=false
+
+      - name: Terraform Plan
+        run: ./platform/run.sh openbao-config plan -input=false -no-color -out=tfplan
+
+      - name: Terraform Apply
+        # 「No changes」では tfplan が作られない。そのまま apply すると
+        # "no such file" で失敗するので明示的に飛ばす(terraform-v2 と同じ)。
+        run: |
+          if [ ! -f platform/openbao-config/tfplan ]; then
+            echo "変更なし(tfplan が無い)のため apply を飛ばす"
+            exit 0
+          fi
+          ./platform/run.sh openbao-config apply -input=false -no-color tfplan
+
+      - name: SSH forward を止める
+        if: always()
+        run: |
+          pkill -f 'L 127.0.0.1:18200' || true
+          rm -f "${SSH_KEY_FILE:-/nonexistent}"

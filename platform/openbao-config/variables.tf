@@ -65,3 +65,50 @@ variable "ci_token_max_ttl" {
     error_message = "ci_token_max_ttl は ci_token_ttl 以上にしてください。"
   }
 }
+
+# Terraform 自身がこの root を管理するための Role(WIF。設計 §5)。
+# bound_claims は main の CI だけが通る値に固定する。
+
+variable "terraform_repository" {
+  description = "Terraform 用 Role が許可するリポジトリ。main の CI だけが login できる"
+  type        = string
+  default     = "kigawa-net/infra"
+
+  validation {
+    condition     = length(split("/", var.terraform_repository)) == 2
+    error_message = "terraform_repository は <org>/<repo> の形にしてください。"
+  }
+}
+
+variable "terraform_ref" {
+  description = "Terraform 用 Role が許可する ref。main の push / main からの手動実行だけ"
+  type        = string
+  default     = "refs/heads/main"
+
+  validation {
+    condition     = startswith(var.terraform_ref, "refs/")
+    error_message = "terraform_ref は refs/heads/main の形にしてください。"
+  }
+}
+
+variable "terraform_token_ttl" {
+  description = "Terraform 用 token の TTL(秒。plan+apply が終われば十分)"
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.terraform_token_ttl >= 60 && var.terraform_token_ttl <= 900
+    error_message = "terraform_token_ttl は 60〜900 秒。"
+  }
+}
+
+variable "terraform_token_max_ttl" {
+  description = "Terraform 用 token の max TTL(秒)"
+  type        = number
+  default     = 600
+
+  validation {
+    condition     = var.terraform_token_max_ttl >= var.terraform_token_ttl
+    error_message = "terraform_token_max_ttl は terraform_token_ttl 以上にしてください。"
+  }
+}

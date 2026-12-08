@@ -9,15 +9,30 @@ kigawa-net/infra#469 Phase 2、設計は [`docs/openbao-phase2-auth-design.md`](
   `kv/metadata/ci/<repo>/<ref>/*` だけ（既定 deny のため、ここに書かない経路は通らない）。
 - `token_ttl` 300 秒 / `token_max_ttl` 600 秒、`token_no_default_policy = true`。
 
-## 適用は人間だけ（設計 §5）
+## 適用は CI（WIF。設計 §5）
 
-CI には OpenBao の管理者 token を渡さない。`.github/workflows/terraform-v2.yml` の
-モジュール検出はこのディレクトリを除外しており、CI で走るのは
-`terraform-validate.yml`（fmt / validate、秘密不要）だけ。
+CI は GitHub OIDC の JWT で `terraform` Role に login し、短命 token を取る。
+管理者 token は使わない。`bound_claims` は `kigawa-net/infra` + `refs/heads/main` に
+固定しているので、fork や PR の ref では login 自体が失敗する。
+`.github/workflows/openbao-config.yml` が main push と手動実行で plan / apply する
+（`terraform-v2.yml` の検出はこのディレクトリを除外したまま）。
+`terraform-validate.yml`（fmt / validate）は PR でも走る。
 
-手順（作業端末から。OpenBao に到達できること）:
+手順は workflow を見れば分かるが、要点は:
+
+- OpenBao へは bao-02 の SSH forward（`127.0.0.1:18200 → 127.0.0.1:8200`）経由。
+  Access を通らないので provider にヘッダ設定は要らない。
+  `VAULT_TLS_SERVER_NAME=bao-02.kigawa.net` で証明書の名前検証を通す（実機確認済み）。
+- `POST /v1/auth/jwt-github/login`（`role=terraform`）で取った token を `VAULT_TOKEN` に入れる。
+  provider の block は空のまま（人間の `VAULT_TOKEN` 運用と共通）。
+
+## 初回の Bootstrap（人間が1回だけやる）
+
+backend 自体が無い間は login できないので、初回は管理者 token で人間が apply する。
+2回目からは CI がやる。順番を守ると main が赤くならない:
 
 ```bash
+# 1. この PR の branch にいること（マージするコードと同一であるため）
 # 管理者の短命 token を入れる(画面に出さない)。OpenBao の OIDC で取得するか、
 # break-glass なら docs/openbao-restore.md の generate-root 手順。
 read -rs BAO_TOKEN; export BAO_TOKEN
@@ -25,9 +40,11 @@ export VAULT_ADDR=https://bao-02.kigawa.net:8200
 export VAULT_TOKEN="$BAO_TOKEN"   # vault provider は VAULT_* を読む
 
 ./platform/run.sh openbao-config init
-./platform/run.sh openbao-config plan    # 差分を確認
+./platform/run.sh openbao-config plan    # backend + policy + role の追加だけであることを確認
 ./platform/run.sh openbao-config apply
 unset BAO_TOKEN VAULT_TOKEN
+
+# 2. マージする → .github/workflows/openbao-config.yml が No changes になる
 ```
 
 初回は `hashicorp/vault` provider が OpenBao 2.7 で問題なく動くことを plan で確認する。
