@@ -75,7 +75,15 @@
   - `kv/` の mount（既存を import）
   - Policy（`policies/ci-<repo>.hcl`）と Role の対応
 - state は R2 の `platform/openbao-config.tfstate`。backend の資格情報は既存の `run.sh` パターン。
-- **適用は人間だけ**。管理者が OIDC で取得した短命 token（`BAO_TOKEN`）で `plan` / `apply` する。CI には管理者 token を渡さない。CI は `fmt` / `validate` のみ。
+- **適用は CI（WIF）**。`terraform` Role（`bound_claims` は `kigawa-net/infra` + `refs/heads/main`）
+  に GitHub OIDC で login し、短命 token で `plan` / `apply` する。
+  管理者 token は使わない。main への push（と手動実行）で `.github/workflows/openbao-config.yml` が走る。
+  PR では login できないため `fmt` / `validate` のみ（従来どおり）。
+  main に push できる権限があれば元から全 infra を触れる（SSH root・CF token）ので、
+  この Role による権限拡大は無い。
+- 初回（backend 自体が無い間）は login できないので、人間が管理者 token で1回だけ
+  branch から apply する（`platform/openbao-config/README.md`「初回の Bootstrap」）。
+  2回目（マージ後の CI）からは No changes になる。
 - 初期の import 手順を `docs/openbao-phase2-rollout.md`（実装時に作成）に書く。
 
 ## 6. 脅威と障害時の挙動
