@@ -88,6 +88,15 @@ unset BAO_TOKEN VAULT_TOKEN
 3. **拒否テスト**: 他 repo（`kv/data/ci/recl/main/x`）を読もうとして 403、
    `sys/*` も 403。ここで弾けなければ `bound_claims` の設定を疑う。
 
+> **注意（2026-12-07 実測）**: CI から `bao.kigawa.net` を叩く全ての `bao` CLI 呼び出し
+> （login も KV 読みも）には Access の Service Token ヘッダが要る。付けないと
+> OpenBao の前に Access が 403 で落とす。`bao` CLI 2.7.2 は `VAULT_HEADERS`
+> 環境変数を**読まない**（ダミーサーバで header が出ないことを確認）。
+> `-header 'CF-Access-Client-Id=...' -header 'CF-Access-Client-Secret=...'` なら
+> 全要求に付く（`bao status` で tunnel 経由の実機確認済み）。
+> `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` は GitHub repo secrets と
+> Forgejo org secrets の両方に設置済み（§1）。T6 の `lib/bao-login-ci.sh` 側で対応する。
+
 ## 3. シークレットを置く（人間）
 
 `kv/data/ci/<repo>/<ref>/<name>` に書く。書き込みは管理者だけ（CI の書込 Policy は作らない）。
