@@ -397,6 +397,10 @@ jobs:
           sudo chmod 600 /etc/wireguard/wg1.conf
           sudo wg-quick up wg1
           sudo ip -4 route add 10.0.0.100/32 dev wg1
+          # 診断: runner の egress IP・導出公開鍵・経路 (トラブル時の切り分け用。公開鍵は秘密ではない)
+          curl -sS -m 10 https://ifconfig.me; echo
+          echo "derived-pubkey: $(echo "$PRIVATE_KEY" | wg pubkey)"
+          ip route get 10.0.0.100
           # k8s API 用トンネルにフォールバックは無い。届かなければここで止める
           # (SSH 用トンネルとは違い、後続の terraform で誤魔化せないため)。
           ok=0
