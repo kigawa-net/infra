@@ -381,6 +381,12 @@ jobs:
           [Interface]
           Address = 172.31.254.23/24
           PrivateKey = ${PRIVATE_KEY}
+          # SSH 用 wg0(172.31.254.21)と同じ AllowedIPs だが、経路は被せない。
+          # wg0 が 10.0.0.0/24 の経路を既に持つため、wg1 に同じ経路を足すと
+          # "RTNETLINK answers: File exists" で wg-quick up が失敗する。
+          # Table=off で経路自動追加を止め、API の /32 だけ手で載せる
+          # (longest-prefix で wg0 の /24 より優先される)。
+          Table = off
 
           [Peer]
           PublicKey = OH5QiXaMfpmH8nHVU1ONnfom4BZcq4zx5Ux6R6R4LRo=
@@ -390,6 +396,7 @@ jobs:
           WG_EOF
           sudo chmod 600 /etc/wireguard/wg1.conf
           sudo wg-quick up wg1
+          sudo ip -4 route add 10.0.0.100/32 dev wg1
           # k8s API 用トンネルにフォールバックは無い。届かなければここで止める
           # (SSH 用トンネルとは違い、後続の terraform で誤魔化せないため)。
           ok=0
