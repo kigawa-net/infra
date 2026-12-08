@@ -401,6 +401,8 @@ jobs:
           curl -sS -m 10 https://ifconfig.me; echo
           echo "derived-pubkey: $(echo "$PRIVATE_KEY" | wg pubkey)"
           ip route get 10.0.0.100
+          ip route get 74.208.55.86
+          ip route show | head -20
           # k8s API 用トンネルにフォールバックは無い。届かなければここで止める
           # (SSH 用トンネルとは違い、後続の terraform で誤魔化せないため)。
           ok=0
