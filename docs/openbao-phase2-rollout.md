@@ -79,23 +79,23 @@ unset BAO_TOKEN VAULT_TOKEN
 
 ### self-test（設計 §7 3.）
 
-`kigawa-net/infra` の canary Role（`infra-main`）だけ入れてある。ワークフローで次を確認する:
+`kigawa-net/infra` の canary Role（`infra-main`）だけ入れてある。
+`.github/workflows/openbao-auth-selftest.yml` を手動実行して次を確認する
+（GitHub OIDC＋curl のみ。token 不要なので token に触らずに用意できる）:
 
-1. `permissions: id-token: write` 付きの workflow で
-   `ACTIONS_ID_TOKEN_REQUEST_URL` + `audience=bao.kigawa.net` から JWT を取り、
+1. `ACTIONS_ID_TOKEN_REQUEST_URL` + `audience=bao.kigawa.net` から JWT を取り、
    `POST /v1/auth/jwt-github/login` で login する → 200 で自己の policy が付く。
-2. `kv/data/ci/infra/main/*` を読める（値は人間が置いた canary）。
+   backend 未適用ならここで「§2 未適用」と出て失敗する（自動実行はしない）。
+2. `kv/data/ci/infra/main/canary` を読む。canary の値が未配置（§3 も人間の仕事）なら
+   404 になるが、403 でなければ認可は通っている。
 3. **拒否テスト**: 他 repo（`kv/data/ci/recl/main/x`）を読もうとして 403、
    `sys/*` も 403。ここで弾けなければ `bound_claims` の設定を疑う。
 
-> **注意（2026-12-07 実測）**: CI から `bao.kigawa.net` を叩く全ての `bao` CLI 呼び出し
-> （login も KV 読みも）には Access の Service Token ヘッダが要る。付けないと
-> OpenBao の前に Access が 403 で落とす。`bao` CLI 2.7.2 は `VAULT_HEADERS`
-> 環境変数を**読まない**（ダミーサーバで header が出ないことを確認）。
-> `-header 'CF-Access-Client-Id=...' -header 'CF-Access-Client-Secret=...'` なら
-> 全要求に付く（`bao status` で tunnel 経由の実機確認済み）。
-> `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` は GitHub repo secrets と
-> Forgejo org secrets の両方に設置済み（§1）。T6 の `lib/bao-login-ci.sh` 側で対応する。
+CI から `bao.kigawa.net` を叩くときは Access の Service Token ヘッダを付ける
+（付けないと OpenBao の前に Access が 403 で落とす）。`CF_ACCESS_CLIENT_ID` /
+`CF_ACCESS_CLIENT_SECRET` は GitHub repo secrets と Forgejo org secrets の
+両方に設置済み（§1）。なお `bao` CLI 2.7.2 は `VAULT_HEADERS` を読まないため
+`-header` フラグで渡す（実測の詳細と T6 側の対応案は #469 のコメント参照）。
 
 ## 3. シークレットを置く（人間）
 
