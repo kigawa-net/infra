@@ -1,0 +1,138 @@
+name: OpenBao auth self-test
+
+# #469 Phase 2 §2 の self-test（設計 §7 3. / docs/openbao-phase2-rollout.md §2）。
+# GitHub OIDC JWT → auth/jwt-github/login → 自 repo の KV は読める / 他 repo と sys/* は 403。
+# jwt-github backend が未適用の間は「§2 未適用」で失敗するので、自動実行はしない。
+# 人間が platform/openbao-config を apply してから手動で走らせる。
+# 使う秘密は Access の Service Token だけ（GitHub repo secrets / Forgejo org secrets の
+# CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET。値はログに出さない）。
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        description: "JWT Role 名（platform/openbao-config の ci_roles のキー）"
+        required: false
+        default: "infra-main"
+      audience:
+        description: "JWT audience（platform/openbao-config の jwt_audience と一致させる）"
+        required: false
+        default: "bao.kigawa.net"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      - name: auth/jwt-github の self-test
+        run: |
+          set -u
+          fail=0
+
+          ROLE="${{ inputs.role }}"
+          JWT_AUDIENCE="${{ inputs.audience }}"
+
+          # runner の DNS は内部(Knot)を引くことがあるため、公開 DNS(DoH)で
+          # edge の IP を取って --resolve で外部経路を強制する。
+          edge_ip=$(curl -sS -m 10 --resolve cloudflare-dns.com:443:1.1.1.1 \
+            "https://cloudflare-dns.com/dns-query?name=bao.kigawa.net&type=A" \
+            -H "accept: application/dns-json" 2>/dev/null \
+            | grep -o '"data":"[0-9][0-9.]*"' | head -1 | cut -d'"' -f4 || true)
+          if [ -z "${edge_ip}" ]; then
+            echo "::error::edge の IP が取れない(DoH 失敗)"
+            exit 1
+          fi
+          echo "edge: ${edge_ip}"
+          resolve="bao.kigawa.net:443:${edge_ip}"
+
+          if [ -z "${CF_ACCESS_CLIENT_ID:-}" ] || [ -z "${CF_ACCESS_CLIENT_SECRET:-}" ]; then
+            echo "::error::Service Token が無い(CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET)"
+            exit 1
+          fi
+          access_headers=(-H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}" -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}")
+
+          # 1. GitHub の ID トークンを取る(audience は IaC の jwt_audience と一致)。
+          oidc=$(curl -sSf -m 15 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${JWT_AUDIENCE}" 2>/dev/null \
+            | grep -o '"value":"[^"]*"' | head -1 | cut -d'"' -f4 || true)
+          if [ -z "${oidc:-}" ]; then
+            echo "::error::GitHub の ID トークンが取れない"
+            exit 1
+          fi
+          echo "::add-mask::${oidc}"
+
+          # 2. OpenBao に login する。backend 未適用ならここで落ちる。
+          body=$(mktemp)
+          trap 'rm -f "${body}" "${token_file:-}"' EXIT
+          lcode=$(curl -sS -m 15 -o "${body}" -w '%{http_code}' \
+            --resolve "${resolve}" "${access_headers[@]}" \
+            -X POST -H 'Content-Type: application/json' \
+            --data "$(printf '{"role": "%s", "jwt": "%s"}' "${ROLE}" "${oidc}")" \
+            "https://bao.kigawa.net/v1/auth/jwt-github/login" 2>/dev/null || true)
+          if [ "${lcode}" != "200" ]; then
+            echo "::error::login が 200 でない(${lcode:-接続失敗}。backend 未適用なら §2 の apply が先)"
+            head -c 300 "${body}" || true
+            echo
+            exit 1
+          fi
+          token=$(grep -o '"client_token":"[^"]*"' "${body}" | head -1 | cut -d'"' -f4 || true)
+          if [ -z "${token:-}" ]; then
+            echo "::error::login は 200 だが client_token が無い"
+            exit 1
+          fi
+          echo "::add-mask::${token}"
+          token_file=$(mktemp)
+          chmod 600 "${token_file}"
+          printf '%s' "${token}" > "${token_file}"
+          echo "ok: login できた(role=${ROLE})"
+          unset oidc token
+
+          vault_get() { # vault_get <path> <out> → http code を出す
+            curl -sS -m 15 -o "$2" -w '%{http_code}' \
+              --resolve "${resolve}" "${access_headers[@]}" \
+              -H "X-Vault-Token: $(cat "${token_file}")" \
+              "https://bao.kigawa.net/v1/$1" 2>/dev/null || true
+          }
+
+          # 3. 自 repo の KV は読める。canary の値が未配置なら 404 になるが、
+          #    403 でなければ認可は通っている（値の配置は §3・人間の仕事）。
+          self_body=$(mktemp)
+          trap 'rm -f "${body}" "${token_file}" "${self_body}" "${other_body}" "${sys_body}"' EXIT
+          scode=$(vault_get "kv/data/ci/infra/main/canary" "${self_body}")
+          if [ "${scode}" = "200" ]; then
+            echo "ok: 自 repo の KV が読める"
+          elif [ "${scode}" = "404" ]; then
+            echo "ok: 自 repo の KV は認可が通る（値は §3 で人間が置く）"
+          else
+            echo "::error::自 repo の KV が読めない(${scode:-接続失敗})"
+            fail=1
+          fi
+
+          # 4. 拒否テスト: 他 repo は 403。
+          other_body=$(mktemp)
+          ocode=$(vault_get "kv/data/ci/recl/main/x" "${other_body}")
+          if [ "${ocode}" = "403" ]; then
+            echo "ok: 他 repo は 403"
+          else
+            echo "::error::他 repo が ${ocode:-接続失敗}（403 でなければ bound_claims を疑う）"
+            fail=1
+          fi
+
+          # 5. 拒否テスト: sys/* は 403。
+          sys_body=$(mktemp)
+          ycode=$(vault_get "sys/auth" "${sys_body}")
+          if [ "${ycode}" = "403" ]; then
+            echo "ok: sys/* は 403"
+          else
+            echo "::error::sys/* が ${ycode:-接続失敗}（403 でなければ Policy を疑う）"
+            fail=1
+          fi
+
+          exit "${fail}"
