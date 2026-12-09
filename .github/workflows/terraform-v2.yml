@@ -408,8 +408,15 @@ jobs:
           chmod 600 ~/.kube/k8sapi-ca.crt
           kubectl config set-cluster k8sapi --server=https://10.0.0.100:6443 --certificate-authority="$HOME/.kube/k8sapi-ca.crt" --embed-certs=true
           kubectl config set-credentials infra-terraform-argocd-ci --token="$TOKEN"
-          kubectl config set-context infra-terraform-argocd-ci --cluster=k8sapi --user=infra-terraform-argocd-ci
+          # namespace=argocd が必須。core=true の argocd provider はカレント
+          # コンテキストの namespace で argocd-cm を探し、違うと informer が
+          # 同期されず無限ハングする (2026-12-09 に CLI --core で再現、
+          # terraform 側は "Plugin did not respond" になる)。
+          kubectl config set-context infra-terraform-argocd-ci --cluster=k8sapi --user=infra-terraform-argocd-ci --namespace=argocd
           kubectl config use-context infra-terraform-argocd-ci
+          # namespace=argocd が外れると core=true の provider が無限ハングする
+          # ため、ここでガードする。
+          [ "$(kubectl config view --minify -o jsonpath='{.contexts[0].context.namespace}')" = "argocd" ] || { echo "::error::kubeconfig の namespace が argocd ではありません"; exit 1; }
           # 疎通と最小権限の煙試験。失敗したら後続の terraform を回さない。
           [ "$(kubectl auth can-i get configmaps -n argocd)" = "yes" ] || { echo "::error::configmaps の get が許可されていません"; exit 1; }
           [ "$(kubectl auth can-i delete configmaps -n argocd)" = "no" ] || { echo "::error::delete が許可されています(最小権限違反)"; exit 1; }
