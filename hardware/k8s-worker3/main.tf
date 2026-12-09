@@ -301,6 +301,22 @@ resource "null_resource" "kubelet_max_pods" {
   }
 
   provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
     content     = <<-SCRIPT
       #!/usr/bin/env bash
       set -euo pipefail
@@ -322,7 +338,7 @@ resource "null_resource" "kubelet_max_pods" {
 
   provisioner "remote-exec" {
     inline = [
-      "printf '%s\\n' '${replace(data.external.sudo_password.result.value, "'", "'\"'\"'")}' | sudo -S bash /tmp/kubelet-max-pods.sh && rm -f /tmp/kubelet-max-pods.sh",
+      "sudo -S env SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/kubelet-max-pods.sh < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/kubelet-max-pods.sh /tmp/k8s-secret-stage.sh; exit $rc",
     ]
   }
 }
