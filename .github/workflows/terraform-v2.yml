@@ -365,50 +365,20 @@ jobs:
       # platform/argocd-ci は kubernetes/argocd provider で k8s API
       # (10.0.0.100:6443)へ直接届く必要がある(SSH では足りない)。
       # 2026-12-07 の main 失敗(`http://localhost:80 connection refused`)の対応。
-      # kigawa-net-k8s の dry-run CI と同じ方式: 専用 WG ピア + 専用 SA の kubeconfig。
-      # SSH 用の wg0(172.31.254.21)とは別インターフェース wg1(172.31.254.23)を使い、
-      # 同時実行の奪い合いを避ける(既存方針)。
-      - name: k8s API への WireGuardトンネルを張る (platform/argocd-ci 用)
+      # SSH 用の wg0(172.31.254.21)が 10.0.0.0/24 を既にルーティングしており、
+      # 同一ジョブ内の疎通確認でも 10.0.0.100 に届くことが実証済みのため、
+      # 専用 IF wg1(172.31.254.23)は使わない。wg1 は handshake が完了せず
+      # (transfer: 0 B received)、ionos 側にも到達パケットが無かったため、
+      # 複雑化を避けて単一トンネル(wg0)に集約する。
+      - name: k8s API 疎通を確認 (platform/argocd-ci 用、wg0 経由)
         if: matrix.runner == 'ubuntu-latest' && matrix.dir == 'platform' && matrix.module == 'argocd-ci' && vars.CI_IN_CLUSTER != 'true'
-        env:
-          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
         run: |
-          command -v wg >/dev/null || sudo apt-get install -y -q wireguard
-          source "$GITHUB_WORKSPACE/lib/bws-retry.sh"
-          PRIVATE_KEY=$(bws_get_value 706df0c4-0b0a-4030-98ff-b51a01297856)
-          sudo install -d -m 700 /etc/wireguard
-          sudo tee /etc/wireguard/wg1.conf > /dev/null <<WG_EOF
-          [Interface]
-          Address = 172.31.254.23/24
-          PrivateKey = ${PRIVATE_KEY}
-          # SSH 用 wg0(172.31.254.21)と同じ AllowedIPs だが、経路は被せない。
-          # wg0 が 10.0.0.0/24 の経路を既に持つため、wg1 に同じ経路を足すと
-          # "RTNETLINK answers: File exists" で wg-quick up が失敗する。
-          # Table=off で経路自動追加を止め、API の /32 だけ手で載せる
-          # (longest-prefix で wg0 の /24 より優先される)。
-          Table = off
-
-          [Peer]
-          PublicKey = OH5QiXaMfpmH8nHVU1ONnfom4BZcq4zx5Ux6R6R4LRo=
-          AllowedIPs = 172.31.254.0/24, 10.0.0.0/24
-          Endpoint = 74.208.55.86:51820
-          PersistentKeepalive = 25
-          WG_EOF
-          sudo chmod 600 /etc/wireguard/wg1.conf
-          sudo wg-quick up wg1
-          sudo ip -4 route add 10.0.0.100/32 dev wg1
-          # 診断: runner の egress IP・導出公開鍵・経路 (トラブル時の切り分け用。公開鍵は秘密ではない)
-          curl -sS -m 10 https://ifconfig.me; echo
-          echo "derived-pubkey: $(echo "$PRIVATE_KEY" | wg pubkey)"
-          ip route get 10.0.0.100
-          ip route get 74.208.55.86
-          ip route show | head -20
-          # k8s API 用トンネルにフォールバックは無い。届かなければここで止める
-          # (SSH 用トンネルとは違い、後続の terraform で誤魔化せないため)。
+          # SSH 用トンネルとは違い、後続の terraform で誤魔化せないため、
+          # ここで届かなければ止める。
           ok=0
           for i in $(seq 1 10); do
             if ping -c 1 -W 2 10.0.0.100; then
-              echo "10.0.0.100 reachable via wg1"
+              echo "10.0.0.100 reachable via wg0"
               ok=1
               break
             fi
@@ -416,13 +386,12 @@ jobs:
             sleep 2
           done
           if [ "$ok" != 1 ]; then
-            echo "::error::10.0.0.100 に wg1 経由で届きません(ionos のピア 172.31.254.23 が未適用か、経路の問題)"
-            sudo wg show wg1 || true
+            echo "::error::10.0.0.100 に wg0 経由で届きません"
+            sudo wg show wg0 || true
             exit 1
           fi
-          sudo wg show wg1
 
-      # 上のトンネル経由で k8s API に届く kubeconfig を書く。
+      # wg0 トンネル経由で k8s API に届く kubeconfig を書く。
       # provider は `~/.kube/config` を読む(versions.tf)。CA ピンニングで検証する
       # (k8s リポジトリの insecure-skip-tls-verify より強い)。
       # Secret 3 点の BWS ID は platform/argocd-ci/bootstrap/ を参照。
@@ -603,10 +572,6 @@ jobs:
       - name: WireGuardトンネルを閉じる (k8s1/k8s2/k8s4到達用)
         if: always() && matrix.runner == 'ubuntu-latest' && vars.CI_IN_CLUSTER != 'true'
         run: sudo wg-quick down wg0 || true
-
-      - name: k8s API 用 WireGuardトンネルを閉じる (platform/argocd-ci 用)
-        if: always() && matrix.runner == 'ubuntu-latest' && matrix.dir == 'platform' && matrix.module == 'argocd-ci' && vars.CI_IN_CLUSTER != 'true'
-        run: sudo wg-quick down wg1 || true
 
       - name: EasyTier のオーバーレイから抜ける
         if: always() && matrix.runner == 'ubuntu-latest' && vars.CI_IN_CLUSTER != 'true'
