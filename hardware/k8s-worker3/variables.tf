@@ -79,6 +79,12 @@ variable "image_gc_low_threshold_percent" {
   default     = 60
 }
 
+variable "max_pods" {
+  description = "kubelet の maxPods。上限110では worker3 が足りなくなったため 150 に引き上げ済み(2026-12-08 手動適用)。本モジュールはその状態をコード化する"
+  type        = number
+  default     = 150
+}
+
 variable "core_router_vip" {
   description = "Core Router VIP (#241)。k8s1 / k8s2 / k8s4 の keepalived(VRRP)が持つ、LAN(192.168.1.0/24)側の仮想コアルーターの next-hop。prefix なし"
   type        = string
