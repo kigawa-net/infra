@@ -76,7 +76,7 @@ variable "wireguard_peer_allowed_ips" {
   # **再起動すると、これらの経路が復活し、経路が wg0 に戻る**(疎通は維持される。BGP の経路は壊れない)。恒久的に防ぐには、
   # wg0 に `Table = off` を入れて、AllowedIPs 由来の経路を作らせない(wg0 の再起動と、必要な経路の PostUp での追加が要る。別の変更)。
   #
-  # 192.168.1.130/32, .150/32, .228/32, .121/32: GitHub Actions(ubuntu-latest)から k8s-worker3/5/1/4 へ SSH(terraform apply)する
+  # 192.168.1.130/32, .150/32, .228/32, .121/32, .242/32: GitHub Actions(ubuntu-latest)から k8s-worker3/5/1/4/main へ SSH(terraform apply)する
   # ための経路(issue #193関連)。切り替え後は、専用リンクの静的経路(inuyama_gateway_link.static_routes)で運ぶ。そちらと、
   # k8s4 側(hardware/k8s4 ci_ssh_forward_targets)の tcp/22 限定の forward + MASQUERADE と、terraform.yml の AllowedIPs と
   # 必ず揃えること。
@@ -88,6 +88,7 @@ variable "wireguard_peer_allowed_ips" {
     "192.168.1.150/32",
     "192.168.1.228/32", # k8s-worker1(2026-10-05: node-dns を IaC で適用するため)
     "192.168.1.121/32", # k8s-worker4(同上)
+    "192.168.1.242/32", # k8s-main(main を prod の worker にするため)
   ]
 }
 
@@ -417,8 +418,8 @@ variable "inuyama_gateway_link" {
     address      = "172.31.252.1/30"
     listen_port  = 51821
     peer_address = "172.31.252.2"
-    # worker1(228)・worker3(130)・worker4(121)・worker5(150): GitHub Actions(ubuntu-latest)からの terraform apply の SSH の経路
-    static_routes = ["192.168.1.130/32", "192.168.1.150/32", "192.168.1.228/32", "192.168.1.121/32"]
+    # worker1(228)・worker3(130)・worker4(121)・worker5(150)・main(242): GitHub Actions(ubuntu-latest)からの terraform apply の SSH の経路
+    static_routes = ["192.168.1.130/32", "192.168.1.150/32", "192.168.1.228/32", "192.168.1.121/32", "192.168.1.242/32"]
   }
 
   validation {

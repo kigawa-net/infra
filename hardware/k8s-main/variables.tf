@@ -20,9 +20,9 @@ variable "k8s_version" {
 }
 
 variable "control_plane_host" {
-  description = "kubeadm token createを実行するcontrol-planeのアドレス。自宅LANから直接届く 192.168.1.103(k8s1 の LAN 側)を使う。10.0.0.103 はオーバーレイ経由で main からは join 前に届かない場合があるため"
+  description = "kubeadm token createを実行するcontrol-planeのアドレス。他の worker と同じ 10.0.0.103(k8s1)にする。CI(ubuntu-latest)は EasyTier/WireGuard 経由で 10.0.0.0/24 に届く"
   type        = string
-  default     = "192.168.1.103"
+  default     = "10.0.0.103"
 }
 
 variable "control_plane_ssh_user" {
