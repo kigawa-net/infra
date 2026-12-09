@@ -413,7 +413,8 @@ jobs:
           # 疎通と最小権限の煙試験。失敗したら後続の terraform を回さない。
           [ "$(kubectl auth can-i get configmaps -n argocd)" = "yes" ] || { echo "::error::configmaps の get が許可されていません"; exit 1; }
           [ "$(kubectl auth can-i delete configmaps -n argocd)" = "no" ] || { echo "::error::delete が許可されています(最小権限違反)"; exit 1; }
-          kubectl get ns argocd arc-runners
+          kubectl get configmap argocd-cm -n argocd
+          kubectl get serviceaccount infra-terraform-argocd-ci -n arc-runners
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
