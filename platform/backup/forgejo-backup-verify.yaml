@@ -1,0 +1,47 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: forgejo-backup-verify
+  namespace: kigawa-system-rook-ceph
+spec:
+  schedule: "0 5 1 * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: restic
+              image: restic/restic:0.17.3
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  IMG=csi-vol-ea703f4a-dcbd-4a1d-b76f-ad7fc1a89c37
+                  # 1. リポジトリ整合性(2% の実データを読んで検証)
+                  restic check --read-data-subset=2%
+                  # 2. 最新スナップショットから step-ca のイメージを復元できるか
+                  find /verify -mindepth 1 -delete
+                  restic restore latest --target /verify --include "**/$IMG.img"
+                  f=$(find /verify -name "$IMG.img" | head -1)
+                  test -n "$f"
+                  sz=$(stat -c %s "$f")
+                  echo "restored $f size=$sz"
+                  # step-ca のイメージは 1GiB 前後。小さすぎる場合は復元失敗
+                  test "$sz" -gt 1000000000
+                  find /verify -mindepth 1 -delete
+                  echo "verify OK"
+              envFrom:
+                - secretRef:
+                    name: forgejo-backup
+              volumeMounts:
+                - name: verify
+                  mountPath: /verify
+          volumes:
+            - name: verify
+              emptyDir: {}
