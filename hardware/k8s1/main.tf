@@ -244,7 +244,19 @@ module "wg_conf_table_off" {
 
   interfaces = {
     (var.wireguard_ionos_interface) = {
-      post_up = [for r in var.wireguard_ionos_server_allowed_ips : "ip route replace ${r} dev %i"]
+      # Table = off で消える IONOS 本体への経路に加え、LAN 発(送信元 10.0.0.0/24。kube-vip の VIP を含む)で
+      # WireGuard ピア(CI ランナー等)宛の通信の戻りを、k8s4 経由にする(#672)。k8s1 が VIP を保持すると、その返信は
+      # デフォルト経路(自宅ルーター)に出て届かない。IONOS の k8s1 ピアは 172.31.254.11/32 のみ許可のため、自ノードの
+      # wg1 から出すと送信元 10.0.0.x が破棄される。k8s4 の peer は 10.0.0.0/24 を許可しているため、k8s4 経由で往復が揃う。
+      # table 200 は FRR の再配布対象外(connected の許可リストのみ)。PostUp が失敗すると wg1 が上がらなくなるため、`|| true`。
+      post_up = concat(
+        [for r in var.wireguard_ionos_server_allowed_ips : "ip route replace ${r} dev %i"],
+        [
+          "ip route replace 172.31.254.0/24 via ${var.ionos_return_gateway} table 200 || true",
+          "ip rule del from 10.0.0.0/24 to 172.31.254.0/24 lookup 200 priority 101 2>/dev/null || true",
+          "ip rule add from 10.0.0.0/24 to 172.31.254.0/24 lookup 200 priority 101 || true",
+        ],
+      )
     }
   }
 }

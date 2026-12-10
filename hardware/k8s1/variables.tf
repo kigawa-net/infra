@@ -86,6 +86,19 @@ variable "kube_vip_interface" {
   default = "ens18"
 }
 
+variable "ionos_return_gateway" {
+  description = <<-DESC
+    LAN(10.0.0.0/24)発で WireGuard ピア(CI ランナー等、172.31.254.0/24)宛の通信の、next-hop(k8s4 の 10.0.0.x アドレス)。
+    k8s1 は IONOS と専用の wg1(172.31.254.11/32)を持ち、Table = off のため 172.31.254.0/24 への経路を持たない。
+    k8s1 が kube-vip の VIP を保持すると、その返信はデフォルト経路(自宅ルーター)に出て届かない(#672)。
+    自ノードの wg1 から出すと、送信元 10.0.0.x が IONOS の wg0(k8s1 の peer の AllowedIPs は 172.31.254.11/32 のみ)で破棄される。
+    送信元が LAN のときだけ k8s4 経由で返す。IONOS が 10.0.0.0/24 宛に使う peer(k8s4)と同じ経路になるため、往復が揃う。
+    table 200 は FRR の再配布対象外(connected の許可リストのみ)のため、iBGP への漏洩は無い。
+  DESC
+  type        = string
+  default     = "10.0.0.140"
+}
+
 variable "kube_vip_api_server_ip" {
   description = "kube-vipがリーダー選出で参照するAPIサーバーIP (VIP喪失時の自己参照デッドロックを避けるため、kube_vip_addressとは別の到達可能なアドレスにすること)。127.0.0.1(自ノードのローカルAPIサーバー)を指定し、外部LB(旧: host1のhaproxy VM)への単一障害点依存を避ける"
   type        = string
