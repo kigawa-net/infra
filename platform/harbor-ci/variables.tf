@@ -36,22 +36,22 @@ variable "harbor_admin_username" {
 }
 
 variable "harbor_admin_password" {
-  description = "Harbor 管理者パスワード。platform/run.sh が BWS から TF_VAR_harbor_admin_password として注入する。Phase 1 (robot 無効) では空でよい"
+  description = "Harbor 管理者パスワード。platform/run.sh が BWS secret harbor-admin-password (3cb785fd-5c8f-4d0a-aad8-b51c012bc683) から TF_VAR_harbor_admin_password として注入する"
   type        = string
   sensitive   = true
   default     = ""
 }
 
 variable "enable_harbor_robot" {
-  description = "true のときだけ harbor_robot_account を作成する (Phase 2)。false では既存 BWS クレデンシャルの配布のみ行う (Phase 1)"
+  description = "true のとき harbor_robot_account を管理する (既存 robot$forgejo-ci id=16 を import 済み)。false に戻す場合は先に main.tf の import ブロックを削除すること"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "robot_name" {
-  description = "Phase 2 で作成するシステムロボット名。既存 robot$forgejo-ci と衝突しない名前にする (例: github-ci-push)。Harbor 上のフル名は robot$<name> になる"
+  description = "管理対象のシステムロボット名。既存 robot$forgejo-ci (Harbor id 16) をそのまま管理下に置くため forgejo-ci。Harbor 上のフル名は robot$forgejo-ci"
   type        = string
-  default     = "github-ci-push"
+  default     = "forgejo-ci"
 }
 
 variable "bws_organization_id" {
