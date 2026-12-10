@@ -33,11 +33,8 @@ TF_VAR_azuread_terraform_client_certificate_password=$(bws_get_value 62503b87-95
 # 権限が付与されていない場合はgithub providerの認証が失敗するが、それはこのモジュール
 # だけの話なので他モジュールの実行には影響しない。
 TF_VAR_github_app_private_key=$(bws_get_value 97b6eba7-6bd2-418d-9d64-b48a007a097a 2>/dev/null) || true
-# Harbor admin パスワード (platform/harbor-ci Phase 2 用)。prod harbor-helm-core
-# Secret の HARBOR_ADMIN_PASSWORD を BWS に登録し、その secret ID に置き換える。
-# 未登録の間は空でよい (Phase 1 では harbor provider を使わないため plan 可能)。
-#   kubectl --context prod -n harbor get secret harbor-helm-core \
-#     -o jsonpath='{.data.HARBOR_ADMIN_PASSWORD}' | base64 -d
-TF_VAR_harbor_admin_password=$(bws_get_value 00000000-0000-4000-a000-000000000000 2>/dev/null) || true
+# Harbor admin パスワード (platform/harbor-ci 用)。BWS secret
+# harbor-admin-password (prod harbor-helm-core HARBOR_ADMIN_PASSWORD 由来)。
+TF_VAR_harbor_admin_password=$(bws_get_value 3cb785fd-5c8f-4d0a-aad8-b51c012bc683 2>/dev/null) || true
 
 terraform -chdir="$script_dir/$module" "$@"
