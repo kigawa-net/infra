@@ -43,6 +43,18 @@ resource "kubernetes_config_map_v1_data" "argocd_rbac_cm_policy" {
       p, role:kigawa-net-dev, logs, get, kigawa-net/*, allow
       p, role:kigawa-net-dev, projects, get, kigawa-net, allow
 
+      # 本番にだけ存在した role:mcp を取り込む。IaC に無いまま CI の apply が
+      # 走ると、このキー全体が上書きされて mcp の権限が消える(2026-12-09 の
+      # plan で検出: -p, mcp, ... 8 行)。由来の詳細は要確認。
+      p, mcp, applications, get, */*, allow
+      p, mcp, applications, action/*, */*, allow
+      p, mcp, logs, get, */*, allow
+      p, mcp, projects, get, */*, allow
+      p, mcp, clusters, get, */*, allow
+      p, mcp, repositories, get, */*, allow
+      p, mcp, certificates, get, */*, allow
+      p, mcp, accounts, get, */*, allow
+
       # RpgCore PRプレビュー環境のCIが、デプロイ済みApplicationのhealth
       # statusを読み取ってPRコメントに反映するための読み取り専用ロール。
       p, role:rpgcore-pr-ci, applications, get, one/*, allow

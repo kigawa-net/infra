@@ -362,6 +362,67 @@ jobs:
           done
           sudo wg show
 
+      # platform/argocd-ci は kubernetes/argocd provider で k8s API
+      # (10.0.0.100:6443)へ直接届く必要がある(SSH では足りない)。
+      # 2026-12-07 の main 失敗(`http://localhost:80 connection refused`)の対応。
+      # SSH 用の wg0(172.31.254.21)が 10.0.0.0/24 を既にルーティングしており、
+      # 同一ジョブ内の疎通確認でも 10.0.0.100 に届くことが実証済みのため、
+      # 専用 IF wg1(172.31.254.23)は使わない。wg1 は handshake が完了せず
+      # (transfer: 0 B received)、ionos 側にも到達パケットが無かったため、
+      # 複雑化を避けて単一トンネル(wg0)に集約する。
+      - name: k8s API 疎通を確認 (platform/argocd-ci 用、wg0 経由)
+        if: matrix.runner == 'ubuntu-latest' && matrix.dir == 'platform' && matrix.module == 'argocd-ci' && vars.CI_IN_CLUSTER != 'true'
+        run: |
+          # SSH 用トンネルとは違い、後続の terraform で誤魔化せないため、
+          # ここで届かなければ止める。
+          ok=0
+          for i in $(seq 1 10); do
+            if ping -c 1 -W 2 10.0.0.100; then
+              echo "10.0.0.100 reachable via wg0"
+              ok=1
+              break
+            fi
+            echo "retry $i..."
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::10.0.0.100 に wg0 経由で届きません"
+            sudo wg show wg0 || true
+            exit 1
+          fi
+
+      # wg0 トンネル経由で k8s API に届く kubeconfig を書く。
+      # provider は `~/.kube/config` を読む(versions.tf)。CA ピンニングで検証する
+      # (k8s リポジトリの insecure-skip-tls-verify より強い)。
+      # Secret 3 点の BWS ID は platform/argocd-ci/bootstrap/ を参照。
+      - name: kubeconfig を書く (platform/argocd-ci 用)
+        if: matrix.runner == 'ubuntu-latest' && matrix.dir == 'platform' && matrix.module == 'argocd-ci' && vars.CI_IN_CLUSTER != 'true'
+        env:
+          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+        run: |
+          source "$GITHUB_WORKSPACE/lib/bws-retry.sh"
+          TOKEN=$(bws_get_value 629c9abc-5345-4b0d-aea0-b51a0129d6d0)
+          echo "::add-mask::$TOKEN"
+          install -d -m 700 ~/.kube
+          bws_get_value 930fefb5-3e2d-48ce-8cc6-b51a0129b6b3 > ~/.kube/k8sapi-ca.crt
+          chmod 600 ~/.kube/k8sapi-ca.crt
+          kubectl config set-cluster k8sapi --server=https://10.0.0.100:6443 --certificate-authority="$HOME/.kube/k8sapi-ca.crt" --embed-certs=true
+          kubectl config set-credentials infra-terraform-argocd-ci --token="$TOKEN"
+          # namespace=argocd が必須。core=true の argocd provider はカレント
+          # コンテキストの namespace で argocd-cm を探し、違うと informer が
+          # 同期されず無限ハングする (2026-12-09 に CLI --core で再現、
+          # terraform 側は "Plugin did not respond" になる)。
+          kubectl config set-context infra-terraform-argocd-ci --cluster=k8sapi --user=infra-terraform-argocd-ci --namespace=argocd
+          kubectl config use-context infra-terraform-argocd-ci
+          # namespace=argocd が外れると core=true の provider が無限ハングする
+          # ため、ここでガードする。
+          [ "$(kubectl config view --minify -o jsonpath='{.contexts[0].context.namespace}')" = "argocd" ] || { echo "::error::kubeconfig の namespace が argocd ではありません"; exit 1; }
+          # 疎通と最小権限の煙試験。失敗したら後続の terraform を回さない。
+          [ "$(kubectl auth can-i get configmaps -n argocd)" = "yes" ] || { echo "::error::configmaps の get が許可されていません"; exit 1; }
+          [ "$(kubectl auth can-i delete configmaps -n argocd)" = "no" ] || { echo "::error::delete が許可されています(最小権限違反)"; exit 1; }
+          kubectl get configmap argocd-cm -n argocd
+          kubectl get serviceaccount infra-terraform-argocd-ci -n arc-runners
+
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: "~> 1.13"
