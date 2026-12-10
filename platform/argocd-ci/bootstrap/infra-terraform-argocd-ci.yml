@@ -7,7 +7,7 @@
 # ubuntu-latest 移行で壊れた。CI から既存の SSH 用 WG (wg0、172.31.254.21)
 # 経由で k8s API (10.0.0.100:6443) へ到達し、この SA のトークンで認証する。
 # (専用 IF wg1 の新設も試したが handshake が完了せず単一トンネルに集約。
-# 未使用の ionos ピア 172.31.254.23 と対応する BWS 秘密鍵は残置)
+# 未使用となった ionos ピア 172.31.254.23 と対応する BWS 秘密鍵は削除済み)
 # 手順は kigawa-net-k8s の ci-wireguard-dryrun と同じ。
 #
 # 権限 (最小。delete なし。terraform destroy は CI で実行しない):
