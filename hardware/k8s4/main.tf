@@ -209,6 +209,13 @@ locals {
     %{for t in var.ci_ssh_forward_targets~}
     $IPT -A $CHAIN -d ${t}/32 -p tcp --dport 22 -j ACCEPT
     %{endfor~}
+    # コントロールプレーン(k8s1/k8s2)宛も SSH のみ許可する。
+    # worker モジュールの data.external.join_info が kubeadm token create のために
+    # 10.0.0.103 へ SSH する (ubuntu-latest の CI から)。戻り経路が無い非対称経路
+    # のため、下で MASQUERADE も行う (2026-12-10、#665 の plan 失敗の原因)。
+    %{for t in var.ci_ssh_forward_control_planes~}
+    $IPT -A $CHAIN -d ${t}/32 -p tcp --dport 22 -j ACCEPT
+    %{endfor~}
     $IPT -A $CHAIN -j DROP
 
     %{for ifc in local.ci_ssh_forward_interfaces~}
@@ -218,12 +225,27 @@ locals {
     # 復路(確立済みのみ)
     $IPT -C FORWARD -i $LAN_IF -o ${ifc} -s 192.168.1.0/24 -d $CI -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null \
       || $IPT -I FORWARD 1 -i $LAN_IF -o ${ifc} -s 192.168.1.0/24 -d $CI -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    # ${ifc} から入る、CIランナー発のコントロールプレーン宛 SSH も専用チェーンで評価する。
+    # 宛先 10.0.0.0/24 の egress IF は $LAN_IF とは限らないため -o を付けない。
+    %{for t in var.ci_ssh_forward_control_planes~}
+    $IPT -C FORWARD -i ${ifc} -s $CI -d ${t}/32 -p tcp --dport 22 -j $CHAIN 2>/dev/null \
+      || $IPT -I FORWARD 1 -i ${ifc} -s $CI -d ${t}/32 -p tcp --dport 22 -j $CHAIN
+    # 復路(確立済みのみ。ingress IF を限定しない)
+    $IPT -C FORWARD -o ${ifc} -s ${t}/32 -d $CI -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null \
+      || $IPT -I FORWARD 1 -o ${ifc} -s ${t}/32 -d $CI -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    %{endfor~}
     %{endfor~}
 
     # 送信元NAT(許可した宛先のtcp/22のみ)。出力インターフェースは LAN なので、IONOS 側のインターフェースによらない
     %{for t in var.ci_ssh_forward_targets~}
     $IPT -t nat -C POSTROUTING -s $CI/32 -d ${t}/32 -o $LAN_IF -p tcp --dport 22 -j MASQUERADE 2>/dev/null \
       || $IPT -t nat -A POSTROUTING -s $CI/32 -d ${t}/32 -o $LAN_IF -p tcp --dport 22 -j MASQUERADE
+    %{endfor~}
+    # コントロールプレーン宛も MASQUERADE する (egress IF を限定しない。10.0.0.0/24 側に
+    # 172.31.254.0/24 への戻りの経路が無いため、送信元を k8s4 に書き換えないと SYN-ACK が戻れない)
+    %{for t in var.ci_ssh_forward_control_planes~}
+    $IPT -t nat -C POSTROUTING -s $CI/32 -d ${t}/32 -p tcp --dport 22 -j MASQUERADE 2>/dev/null \
+      || $IPT -t nat -A POSTROUTING -s $CI/32 -d ${t}/32 -p tcp --dport 22 -j MASQUERADE
     %{endfor~}
   SCRIPT
 }
@@ -237,12 +259,13 @@ resource "null_resource" "ci_ssh_forward" {
   depends_on = [null_resource.ionos_wireguard]
 
   triggers = {
-    host    = var.server_ip
-    wg_ifs  = join(",", local.ci_ssh_forward_interfaces)
-    lan_if  = var.lan_interface
-    ci_addr = var.ci_runner_wireguard_address
-    targets = join(",", var.ci_ssh_forward_targets)
-    version = "2"
+    host           = var.server_ip
+    wg_ifs         = join(",", local.ci_ssh_forward_interfaces)
+    lan_if         = var.lan_interface
+    ci_addr        = var.ci_runner_wireguard_address
+    targets        = join(",", var.ci_ssh_forward_targets)
+    control_planes = join(",", var.ci_ssh_forward_control_planes)
+    version        = "3"
   }
 
   connection {
