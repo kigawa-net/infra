@@ -274,18 +274,6 @@ variable "kigawa_net_k8s_ci_runner_wireguard_address" {
   default     = "172.31.254.22"
 }
 
-variable "infra_terraform_k8sapi_wireguard_public_key" {
-  description = "kigawa-net/infra の Terraform CI(GitHub-hosted ubuntu-latest)が platform/argocd-ci の apply 時に k8s API(10.0.0.100:6443)へ到達するために一時的にWireGuard接続するためのピア公開鍵。他の CI 用ピアとは別の専用ピア(同じピアを共用すると複数CIの同時実行で接続元IPの奪い合いで不安定になるため)。秘密鍵はBitwarden(infra-terraform-k8sapi-wireguard-private-key, id: 706df0c4-0b0a-4030-98ff-b51a01297856)で管理"
-  type        = string
-  default     = "3kccfTdvYpmnL5UAFLta/LnnasibjsRpxFlswLO2E0c="
-}
-
-variable "infra_terraform_k8sapi_wireguard_address" {
-  description = "kigawa-net/infra Terraform CI(k8s API 用)の WireGuard IP (AllowedIPs)"
-  type        = string
-  default     = "172.31.254.23"
-}
-
 # Soichiro(Karmada の etcd #2 / control plane を置く別拠点の VM)。Soichiro 側から IONOS へ発信する静的ピア。
 # 公開鍵は静的な値で持つ(bws の一時的な 503 で PublicKey が空になり wg0 が止まった 2026-10-03 の事故の再発防止)。
 # 空文字にすると、ピアと BGP neighbor は追加されない。

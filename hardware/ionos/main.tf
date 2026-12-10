@@ -79,16 +79,6 @@ locals {
       endpoint             = ""
       persistent_keepalive = var.wireguard_persistent_keepalive
     }],
-    # kigawa-net/infra の Terraform CI(GitHub-hosted ubuntu-latest)が
-    # platform/argocd-ci の apply 時に k8s API(10.0.0.100:6443)へ接続するための
-    # 静的ピア。他のCI用ピアとは別の専用ピア。トークンは platform/argocd-ci の
-    # 専用 ServiceAccount(infra-terraform-argocd-ci)のものを使う。
-    [{
-      public_key           = var.infra_terraform_k8sapi_wireguard_public_key
-      allowed_ips          = ["${var.infra_terraform_k8sapi_wireguard_address}/32"]
-      endpoint             = ""
-      persistent_keepalive = var.wireguard_persistent_keepalive
-    }],
     # Oracle Cloud(バックアップハブ)。Inuyama<->IONOS間のリンクが落ちた場合の
     # 迂回経路として、IONOS<->Oracle間を直接接続する。OracleはIONOSと同じく
     # 固定IPを持つゲートウェイのため、AllowedIPsにOracle自身のトンネルIPだけでなく
