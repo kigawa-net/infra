@@ -288,6 +288,13 @@ module "wireguard_ionos" {
     "ip rule del from 10.0.0.0/24 to 172.31.254.2/32 lookup 200 priority 100 2>/dev/null || true",
     "ip route replace 172.31.254.2/32 via ${var.ionos_return_gateway} dev ${var.kube_vip_interface} table 200 || true",
     "ip rule add from 10.0.0.0/24 to 172.31.254.2/32 lookup 200 priority 100 || true",
+    # LAN 発(送信元 10.0.0.0/24。kube-vip の VIP を含む)で WireGuard ピア(CI ランナー等)宛の通信も、k8s4 経由にする(#672)。
+    # k8s2 が VIP を保持すると、その返信はデフォルト経路(自宅ルーター)に出て届かない。IONOS の k8s2 ピアは
+    # 172.31.254.12/32 のみ許可のため、自ノードの wg1 から出すと送信元 10.0.0.x が破棄される。k8s4 の peer は
+    # 10.0.0.0/24 を許可しているため、k8s4 経由で往復が揃う。table 200 は FRR の再配布対象外(connected の許可リストのみ)。
+    "ip rule del from 10.0.0.0/24 to 172.31.254.0/24 lookup 200 priority 101 2>/dev/null || true",
+    "ip route replace 172.31.254.0/24 via ${var.ionos_return_gateway} table 200 || true",
+    "ip rule add from 10.0.0.0/24 to 172.31.254.0/24 lookup 200 priority 101 || true",
   ]
 }
 
