@@ -154,6 +154,17 @@ resource "null_resource" "worker_node" {
       swapoff -a
       sed -i '/^[^#].*[[:space:]]swap[[:space:]]/ s/^/#/' /etc/fstab
 
+      # --- disable dead third-party repos (main は開発用ワークステーション) ---
+      # Unity Hub と nvidia-container-toolkit の apt リポジトリは Release ファイルが無く、
+      # apt-get update 全体を失敗させる(Ubuntu 26.04)。k8s 用パッケージの導入に必要なので無効化する。
+      # (必要になればファイルのコメントを外して戻せる。yarn は既に Enabled: no)
+      if [ -f /etc/apt/sources.list.d/unityhub.list ]; then
+        sed -i 's/^\s*deb /# deb /' /etc/apt/sources.list.d/unityhub.list || true
+      fi
+      if [ -f /etc/apt/sources.list.d/nvidia-container-toolkit.list ]; then
+        sed -i 's/^\s*deb /# deb /' /etc/apt/sources.list.d/nvidia-container-toolkit.list || true
+      fi
+
       apt-get update -y
       apt-get install -y kmod
 
