@@ -95,14 +95,15 @@ resource "github_actions_secret" "argocd_api_token" {
 
 # velocity-pr-discovery(dev.onemc.worldに接続後、/serverコマンドでPRプレビュー
 # 環境へ移動するためのVelocityプラグイン)のCIがharbor.kigawa.netにイメージを
-# pushできるよう、既存のHarborクレデンシャル(BWS: harbor-user/harbor-pass)を
+# pushできるよう、Harbor CI ロボットのクレデンシャル (BWS: harbor-ci-user/
+# harbor-ci-pass。platform/harbor-ci が robot$forgejo-ci を管理) を
 # Actions secretとして配布する。
 data "bitwarden-secrets_secret" "harbor_user" {
-  id = "929d361e-e599-4b58-b173-b3e201004d0a"
+  id = "7aea0c58-d6c1-466e-80f4-b51c0132cd94"
 }
 
 data "bitwarden-secrets_secret" "harbor_pass" {
-  id = "13c66d3b-7eb6-4c37-b466-b3e2010057b1"
+  id = "3d7eb33b-211c-4c86-8fc2-b51c0132cda4"
 }
 
 resource "github_actions_secret" "velocity_pr_discovery_harbor_username" {
