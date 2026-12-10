@@ -37,7 +37,7 @@ data "external" "join_info" {
   program = ["bash", "-c", <<-EOT
     source "${path.module}/../../lib/bws-retry.sh"
     ssh_key=$(bws_get_value "${var.control_plane_ssh_key_bitwarden_id}") || exit 1
-    sudo_pass=$(bws_get_value "${var.sudo_password_bitwarden_id}") || exit 1
+    sudo_pass=$(bws_get_value "${var.control_plane_sudo_password_bitwarden_id}") || exit 1
     if [ -z "$ssh_key" ] || [ "$ssh_key" = "null" ] || [ -z "$sudo_pass" ] || [ "$sudo_pass" = "null" ]; then
       echo "join_info: bws secret is empty" >&2
       exit 1
