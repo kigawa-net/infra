@@ -1,0 +1,272 @@
+# k8s-main(192.168.1.242)。自宅の開発ホスト(main)をprodクラスタのworkerにする。
+# 変更前は単独のcontrol-plane(v1.34)だったため、初回は kubeadm reset で既存クラスタを
+# 捨ててから join する(ローカルのworkloadは消える。所有者の了承済み)。
+# 以後は通常のworkerとして管理する。GPU(Arc A750 + GTX 1050)のIaC管理は対象外。
+
+data "external" "ssh_key" {
+  program = ["bash", "-c", <<-EOT
+    source "${path.module}/../../lib/bws-retry.sh"
+    value=$(bws_get_value "${var.control_plane_ssh_key_bitwarden_id}") || exit 1
+    # bwsが503等で空/nullを返すと、空の値のまま後続のSSH/sudoに進んでしまう
+    # (2026-10-03のionos障害と同じ構造)。空ならエラーにしてplan/applyを止める。
+    if [ -z "$value" ] || [ "$value" = "null" ]; then
+      echo "ssh_key: bws secret is empty" >&2
+      exit 1
+    fi
+    jq -n --arg value "$value" '{"value": $value}'
+  EOT
+  ]
+}
+
+data "external" "sudo_password" {
+  program = ["bash", "-c", <<-EOT
+    source "${path.module}/../../lib/bws-retry.sh"
+    value=$(bws_get_value "${var.sudo_password_bitwarden_id}") || exit 1
+    # bwsが503等で空/nullを返すと、空の値のまま後続のSSH/sudoに進んでしまう
+    # (2026-10-03のionos障害と同じ構造)。空ならエラーにしてplan/applyを止める。
+    if [ -z "$value" ] || [ "$value" = "null" ]; then
+      echo "sudo_password: bws secret is empty" >&2
+      exit 1
+    fi
+    jq -n --arg value "$value" '{"value": $value}'
+  EOT
+  ]
+}
+
+data "external" "join_info" {
+  program = ["bash", "-c", <<-EOT
+    source "${path.module}/../../lib/bws-retry.sh"
+    ssh_key=$(bws_get_value "${var.control_plane_ssh_key_bitwarden_id}") || exit 1
+    sudo_pass=$(bws_get_value "${var.sudo_password_bitwarden_id}") || exit 1
+    if [ -z "$ssh_key" ] || [ "$ssh_key" = "null" ] || [ -z "$sudo_pass" ] || [ "$sudo_pass" = "null" ]; then
+      echo "join_info: bws secret is empty" >&2
+      exit 1
+    fi
+
+    tmpkey=$(mktemp)
+    chmod 600 "$tmpkey"
+    printf '%s\n' "$ssh_key" > "$tmpkey"
+
+    cmd=$(ssh \
+      -i "$tmpkey" \
+      -o StrictHostKeyChecking=no \
+      -o BatchMode=yes \
+      "${var.control_plane_ssh_user}@${var.control_plane_host}" \
+      "sudo -S -p \"\" kubeadm token create --print-join-command 2>/dev/null" <<<"$sudo_pass")
+
+    rm -f "$tmpkey"
+
+    token=$(printf '%s' "$cmd" | grep -oP '(?<=--token )\S+')
+    hash=$(printf '%s' "$cmd"  | grep -oP '(?<=--discovery-token-ca-cert-hash )\S+')
+    if [ -z "$token" ] || [ -z "$hash" ]; then
+      echo "join_info: kubeadm token create did not return token/ca_cert_hash" >&2
+      exit 1
+    fi
+    printf '{"token":"%s","ca_cert_hash":"%s"}' "$token" "$hash"
+  EOT
+  ]
+}
+
+# 秘密(sudo パスワード)は、tmpfs(/dev/shm)の一時置き場所へ file provisioner で送り、
+# sudo -S には標準入力のファイルで渡す(#417 のレビュー対応)。
+# 共通ヘルパー lib/secret-stage.sh が、前回の残骸を消し(prepare)、終了時に必ず消す(run)。
+# コマンド文字列に、パスワードは入れない。
+locals {
+  secret_stage_script = file("${path.module}/../../lib/secret-stage.sh")
+  worker_secret_dir   = "/dev/shm/k8s-main-secrets"
+}
+
+resource "null_resource" "worker_node" {
+  triggers = {
+    host = var.host
+    # Bump this value to re-run the provisioning script against an already-joined node.
+    provision_script_version = "1"
+  }
+
+  # 10.0.0.100(API VIP)への経路が無いと join が失敗する。main は従来オーバーレイに
+  # 居なかったため、先に cluster-route を適用して Core Router VIP 経由にする。
+  depends_on = [module.cluster_route]
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  # 前回の残骸を消し、0600 の空のファイルを作る(最初に行う)
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/bin/bash
+      set -eo pipefail
+      # set -x は使わない。kubeadm join の --token が /tmp/k8s-setup.log と
+      # Terraform の出力に残るため。
+      export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      exec > >(tee -a /tmp/k8s-setup.log)
+      exec 2>&1
+
+      cleanup() {
+        if [ $? -ne 0 ]; then
+          echo "[cleanup] setup failed, rolling back..."
+          kubeadm reset -f 2>/dev/null || true
+          apt-mark unhold kubelet kubeadm kubectl 2>/dev/null || true
+          apt-get remove -y --purge kubelet kubeadm kubectl 2>/dev/null || true
+          apt-get remove -y --purge containerd 2>/dev/null || true
+          rm -f /etc/apt/sources.list.d/kubernetes.list
+          rm -f /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+          rm -f /etc/modules-load.d/k8s.conf
+          rm -f /etc/sysctl.d/k8s.conf
+          apt-get autoremove -y 2>/dev/null || true
+          echo "[cleanup] rollback complete"
+        fi
+      }
+      trap cleanup EXIT
+
+      # --- migration from standalone control-plane ---
+      # main は以前単独の control-plane(v1.34)だった。kubelet.conf が prod の
+      # API(10.0.0.100 / k8s.kigawa.net)を向いていなければ、既存クラスタを捨てる。
+      # ローカルの workload は消える(所有者の了承済み)。既存の kubeadm(1.34)で
+      # reset してから、後段で 1.30 にダウングレードする。
+      if [ -f /etc/kubernetes/kubelet.conf ]; then
+        if ! grep -qE '10\.0\.0\.100|k8s\.kigawa\.net' /etc/kubernetes/kubelet.conf 2>/dev/null; then
+          echo "[migrate] existing non-prod cluster detected, resetting..."
+          kubeadm reset -f || true
+          rm -f /etc/kubernetes/kubelet.conf
+        fi
+      fi
+
+      swapoff -a
+      sed -i '/^[^#].*[[:space:]]swap[[:space:]]/ s/^/#/' /etc/fstab
+
+      apt-get update -y
+      apt-get install -y kmod
+
+      printf 'overlay\nbr_netfilter\n' > /etc/modules-load.d/k8s.conf
+      modprobe overlay || true
+      modprobe br_netfilter || true
+
+      printf 'net.bridge.bridge-nf-call-iptables = 1\nnet.bridge.bridge-nf-call-ip6tables = 1\nnet.ipv4.ip_forward = 1\n' > /etc/sysctl.d/k8s.conf
+      sysctl --system
+
+      apt-get install -y containerd
+      mkdir -p /etc/containerd
+      containerd config default > /etc/containerd/config.toml
+      sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+      systemctl enable --now containerd
+
+      apt-get install -y apt-transport-https ca-certificates curl gpg
+      mkdir -p /etc/apt/keyrings
+      curl -fsSL https://pkgs.k8s.io/core:/stable:/v${var.k8s_version}/deb/Release.key | gpg --dearmor --yes -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+      echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v${var.k8s_version}/deb/ /' > /etc/apt/sources.list.d/kubernetes.list
+      apt-get update -y
+      # main は 1.34 が入っているため --allow-downgrades が要る(新規構築では無害)。
+      apt-get install -y --allow-downgrades kubelet kubeadm kubectl
+      apt-mark hold kubelet kubeadm kubectl
+
+      if [ ! -f /etc/kubernetes/kubelet.conf ]; then
+        kubeadm join ${var.k8s_endpoint}:6443 \
+          --token ${data.external.join_info.result.token} \
+          --discovery-token-ca-cert-hash ${data.external.join_info.result.ca_cert_hash} \
+           || { echo "kubeadm join failed with exit code: $?"; exit 1; }
+      fi
+
+      # --- containerd image garbage collection ---
+      # Unused image layers were filling the root disk and tripping kubelet's
+      # disk-pressure eviction threshold. Prune daily via crictl.
+      apt-get install -y cri-tools
+      printf 'runtime-endpoint: unix:///run/containerd/containerd.sock\n' > /etc/crictl.yaml
+
+      cat > /etc/systemd/system/containerd-image-prune.service <<'UNIT'
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/bin/crictl rmi --prune
+      UNIT
+
+      cat > /etc/systemd/system/containerd-image-prune.timer <<'UNIT'
+      [Unit]
+      Description=Daily containerd image prune
+
+      [Timer]
+      OnCalendar=daily
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+      UNIT
+
+      systemctl daemon-reload
+      systemctl enable --now containerd-image-prune.timer
+    SCRIPT
+    destination = "/tmp/k8s-setup.sh"
+  }
+
+  # sudo のパスワードは、標準入力のファイルで渡す。run は、終了コードを保って、置き場所を必ず消す。
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}
+
+# journald の上限(/ の枯渇対策、issue #254)。
+module "journald_limit" {
+  source = "../modules/journald-limit"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+}
+
+module "node_exporter" {
+  source = "../modules/node-exporter"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+}
+
+module "cluster_route" {
+  source = "../modules/cluster-route"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+  # Core Router VIP(#241)1 本。k8s1 / k8s2 / k8s4 の keepalived(VRRP)が持つ VIP で、MASTER の 1 台に転送を任せる。
+  gateways = [var.core_router_vip]
+
+  # Karmada(Soichiro の VM)への経路。Inuyama の BGP(k8s4)が学習する 10.255.10.12/32 を含む範囲を、
+  # クラスタLANと同じ next-hop(k8s1/k8s2/k8s4)に向ける。
+  # EasyTier のオーバーレイ(10.250.0.0/24)と WireGuard のオーバーレイ(172.31.254.0/24)は、
+  # WG 側の各ピアからの戻り経路(非対称防止、2026-11-05 調査)。
+  extra_destination_cidrs = ["10.255.10.0/24", "172.31.254.0/24", "10.250.0.0/24"]
+}
+
+# 内部ドメイン(kigawa.net など)を、kresd に向ける。ノードは、自宅ルーターで k8s.kigawa.net を引いており、
+# ルーターの上流(k8s2)が止まると、kubelet が API に繋がらなくなった(2026-10-04)。
+module "node_dns" {
+  source = "../modules/node-dns"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+}
