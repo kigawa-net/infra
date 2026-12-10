@@ -177,6 +177,13 @@ resource "null_resource" "worker_node" {
 
       apt-get install -y containerd
       mkdir -p /etc/containerd
+      # main には nvidia-container-toolkit の残骸(/etc/containerd/conf.d/99-nvidia.toml)があり、
+      # containerd のバージョンと合わず起動を妨げる(containerd: ... got `4`)。worker 化では
+      # GPU を使わない(GPU の IaC 管理は対象外)ため退避する。必要になれば戻せる。
+      if [ -f /etc/containerd/conf.d/99-nvidia.toml ]; then
+        echo "[k8s-main] moving aside stale nvidia containerd drop-in"
+        mv /etc/containerd/conf.d/99-nvidia.toml /etc/containerd/conf.d/99-nvidia.toml.disabled-by-k8s-main || true
+      fi
       containerd config default > /etc/containerd/config.toml
       sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
       systemctl enable --now containerd
