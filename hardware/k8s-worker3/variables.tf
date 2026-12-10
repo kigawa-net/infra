@@ -61,8 +61,8 @@ variable "bgp_local_as" {
 
 variable "bgp_peers" {
   type = list(object({
-    ip   = string
-    as   = number
+    ip = string
+    as = number
   }))
   default = []
 }
@@ -77,6 +77,12 @@ variable "image_gc_low_threshold_percent" {
   description = "kubeletがコンテナイメージの自動GCを停止するディスク使用率のしきい値"
   type        = number
   default     = 60
+}
+
+variable "max_pods" {
+  description = "kubelet の maxPods。上限110では worker3 が足りなくなったため 150 に引き上げ済み(2026-12-08 手動適用)。本モジュールはその状態をコード化する"
+  type        = number
+  default     = 150
 }
 
 variable "core_router_vip" {
