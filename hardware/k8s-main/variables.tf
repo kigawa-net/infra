@@ -35,6 +35,12 @@ variable "control_plane_ssh_key_bitwarden_id" {
   default = "0393671f-6ef0-4650-be98-b364013f8644"
 }
 
+variable "control_plane_sudo_password_bitwarden_id" {
+  description = "kubeadm token create を実行する control-plane(k8s1)の sudo パスワードの secret ID。join_info でのみ使う。対象ホスト(main)の sudo とは別(クラスタ共通)"
+  type        = string
+  default     = "52b44d60-7cab-429f-929a-b4340139b6d8"
+}
+
 variable "sudo_password_bitwarden_id" {
   description = "main の sudo パスワードの secret ID。main は自宅の開発ホストで、クラスタ共通のパスワードと異なるため、専用の secret(infra-main-sudo-password)を使う"
   type        = string
