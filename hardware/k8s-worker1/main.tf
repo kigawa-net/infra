@@ -96,3 +96,15 @@ module "cluster_route" {
   # デフォルト経路(LAN)が通っていることが前提なので、static_network のあとに適用する。
   depends_on = [module.static_network]
 }
+
+# ハードハング時の自動復旧(softdog + systemd watchdog、kigawa-net/infra#669)。
+# 2026-12-09 worker3 が応答不能になり 1 時間以上 NotReady だった。
+# systemd が 30 秒 pet できなければ自動再起動する。設定は次回起動時から有効。
+module "node_watchdog" {
+  source = "../modules/node-watchdog"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+}
