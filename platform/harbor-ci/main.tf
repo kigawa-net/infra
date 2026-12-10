@@ -12,7 +12,7 @@
 
 import {
   to = harbor_robot_account.ci_push[0]
-  id = "16"
+  id = "/robots/16"
 }
 
 data "bitwarden-secrets_secret" "existing_harbor_user" {
