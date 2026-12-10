@@ -36,8 +36,9 @@ variable "control_plane_ssh_key_bitwarden_id" {
 }
 
 variable "sudo_password_bitwarden_id" {
-  type    = string
-  default = "52b44d60-7cab-429f-929a-b4340139b6d8"
+  description = "main の sudo パスワードの secret ID。main は自宅の開発ホストで、クラスタ共通のパスワードと異なるため、専用の secret(infra-main-sudo-password)を使う"
+  type        = string
+  default     = "f9100e2e-13e8-4925-805d-b51c002caa5b"
 }
 
 variable "core_router_vip" {
