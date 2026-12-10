@@ -66,10 +66,10 @@ spec:
         # 成功が一度も無ければ、0 と比べる。
         - alert: ForgejoBackupJobFailed
           expr: |
-            max by (namespace, job_name) (kube_job_status_failed{namespace="kigawa-system-rook-ceph", job_name=~"forgejo-backup-[0-9]+"} > 0)
+            max by (namespace, job_name) (kube_job_status_failed{namespace="kigawa-system-rook-ceph", job_name=~"forgejo-backup-(verify-)?[0-9]+"} > 0)
             and on(namespace, job_name)
             (
-              kube_job_created{namespace="kigawa-system-rook-ceph", job_name=~"forgejo-backup-[0-9]+"}
+              kube_job_created{namespace="kigawa-system-rook-ceph", job_name=~"forgejo-backup-(verify-)?[0-9]+"}
               > scalar(max(kube_cronjob_status_last_successful_time{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup"}) or vector(0))
             )
             and on(namespace)
