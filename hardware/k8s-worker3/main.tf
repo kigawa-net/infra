@@ -282,6 +282,67 @@ resource "null_resource" "kubelet_image_gc" {
   }
 }
 
+# kubelet の maxPods 上限。既定110では pod 数が上限に達して
+# Pending が常態化したため、2026-12-08 に手動で 150 へ引き上げ済み。
+# 本リソースはその適用状態をコード化する (kubelet_image_gc と同型)。
+# 変更時は kubelet が再起動する。実行中コンテナは維持されるが、
+# 再起動中は新規スケジュールとステータス更新が止まる。
+resource "null_resource" "kubelet_max_pods" {
+  triggers = {
+    host     = var.host
+    max_pods = tostring(var.max_pods)
+  }
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      CONFIG=/var/lib/kubelet/config.yaml
+
+      # 事前にバックアップを取り、YAML として検証してから再起動する
+      cp -f "$CONFIG" "$CONFIG.bak.$(date +%F)"
+      if grep -q '^maxPods:' "$CONFIG"; then
+        sed -i 's/^maxPods:.*/maxPods: ${var.max_pods}/' "$CONFIG"
+      else
+        echo 'maxPods: ${var.max_pods}' >> "$CONFIG"
+      fi
+      python3 -c "import yaml; assert yaml.safe_load(open('$CONFIG'))['maxPods'] == ${var.max_pods}"
+
+      systemctl restart kubelet
+    SCRIPT
+    destination = "/tmp/kubelet-max-pods.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/kubelet-max-pods.sh < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/kubelet-max-pods.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}
+
 module "cluster_route" {
   source = "../modules/cluster-route"
 

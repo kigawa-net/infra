@@ -69,5 +69,5 @@ worker3 のインライン GPU ブロックを、再利用できるモジュー�
 
 1. ~~どのマシンか~~ → **worker5**(決定。GPU 搭載済み)。**RTX 3060(GA106, `10de:2504`、LHR。この ID は 12GB 版)**。2026-11-08 に SSH で確認。#302 の「worker2」の記述(RTX 3060・Ubuntu 24.04・kernel 6.8.0-147)は worker5 の実機と一致するため、#302 は実質 worker5 の件とみなせる。
 2. ~~置き場所~~ → **本番サイト**(決定)。3.3 は本番サイト側の方針を採る。
-3. 推論サーバーは llama.cpp か vLLM か(自宅は llama.cpp 運用中。GPU が NVIDIA なら vLLM も選べる)。
+3. ~~推論サーバーは llama.cpp か vLLM か~~ → **vLLM**(決定。2026-12-02 に llama.cpp RPC から切り戻し。Qwen3.8-27B-INT4、worker5 の GPU x2、kigawa-net-k8s の `vllm/`)。
 4. device plugin 等の manifest をどのリポジトリに置くか。
