@@ -63,17 +63,10 @@ runner の DNS は内部(Knot)を引くことがあるため、CI では公開 D
 
 ## 2. JWT 認証を入れる（`platform/openbao-config`）
 
-人間が管理者 token で適用する（README「適用は人間だけ」参照）。
-
-```bash
-read -rs BAO_TOKEN; export BAO_TOKEN
-export VAULT_ADDR=https://bao-02.kigawa.net:8200
-export VAULT_TOKEN="$BAO_TOKEN"
-./platform/run.sh openbao-config init
-./platform/run.sh openbao-config plan    # jwt-github backend / policy / role の追加だけであることを確認
-./platform/run.sh openbao-config apply
-unset BAO_TOKEN VAULT_TOKEN
-```
+適用は CI（WIF）。`.github/workflows/openbao-config.yml` が main push と手動実行で
+plan / apply する。初回（backend 自体が無い間）は login できないので、人間が
+**branch から**管理者 token で1回だけ apply し（`platform/openbao-config/README.md`
+「初回の Bootstrap」）、マージ後に CI が No changes になることを確認する。
 
 初回は `hashicorp/vault` provider が OpenBao 2.7 で動くかを plan で確かめる（§0 の注意）。
 
@@ -104,7 +97,8 @@ CI から `bao.kigawa.net` を叩くときは Access の Service Token ヘッダ
 
 ## 4. CI を切り替える（recl #77 から順に）
 
-1. 対象リポジトリの `ci_roles` に Role を足して apply（`platform/openbao-config/README.md`）。
+1. 対象リポジトリの `ci_roles` に Role を足す（`platform/openbao-config/README.md`）。
+   マージすると CI が apply する（WIF。§2 と同じ経路）。
 2. workflow を `id-token: write` + JWT login に書き換える。
 3. 動作確認後、GitHub Repository Secrets から旧シークレットを**削除**する（削除が最後）。
 
