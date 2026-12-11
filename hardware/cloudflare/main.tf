@@ -56,6 +56,18 @@ resource "cloudflare_web_analytics_site" "kigawa_net" {
   auto_install = true
 }
 
+# 管理ツール(kivra-dev)は RUM の計測対象から外す。auto_install が有効だと全 HTML に
+# beacon が自動挿入され、kivra の CSP(`script-src 'self'`)に違反してコンソールエラーになる。
+# CSP を緩める代わりに、計測不要のホストを除外ルールで外す(挿入自体が行われなくなる)。
+resource "cloudflare_web_analytics_rule" "exclude_kivra_dev" {
+  account_id = var.account_id
+  ruleset_id = cloudflare_web_analytics_site.kigawa_net.ruleset.id
+  host       = "kivra-dev.kigawa.net"
+  inclusive  = false
+  is_paused  = false
+  paths      = ["*"]
+}
+
 # --- DNS records (hardware/dns/records.yaml から読む) ---
 #
 # 値は定義ファイルが唯一の情報源。キーは YAML の id（同名・同 type の重複を避ける）。
