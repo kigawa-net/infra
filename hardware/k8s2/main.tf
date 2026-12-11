@@ -374,7 +374,8 @@ data "external" "maas_secret" {
 
   program = ["bash", "-c", <<-EOT
     source "${path.module}/../../lib/bws-retry.sh"
-    value=$(bws_get_value "${var.maas_secret_bitwarden_id}") || exit 1
+    source "${path.module}/../../lib/secret-get.sh"
+    value=$(secret_get_value "${var.maas_secret_bitwarden_id}") || exit 1
     jq -n --arg value "$value" '{"value": $value}'
   EOT
   ]

@@ -1,7 +1,8 @@
 data "external" "api_token" {
   program = ["bash", "-c", <<-EOT
     source "${path.module}/../../lib/bws-retry.sh"
-    value=$(bws_get_value "${var.api_token_bitwarden_id}") || exit 1
+    source "${path.module}/../../lib/secret-get.sh"
+    value=$(secret_get_value "${var.api_token_bitwarden_id}") || exit 1
     jq -n --arg value "$value" '{"value": $value}'
   EOT
   ]

@@ -77,6 +77,7 @@ data "external" "ssh_key" {
 
 - 必須のシークレットは `|| exit 1` で止める(任意なら `|| true`)。`export X=$(...)` は失敗が隠れるので、代入してから `export` する。
 - テスト: `bash lib/test-bws-retry.sh`(偽の `bws` を使うので Bitwarden には接続しない)。
+- OpenBao へ移行済みの 9 件は `lib/secret-get.sh` の `secret_get_value <uuid>` で読む(対応表 `scripts/bws-to-bao-map.tsv` の `migrate` 行、`scripts/secrets-to-migrate.csv`)。`SECRET_BACKEND` が `bws`(既定)なら従来通り bws、`bao-first` なら OpenBao 優先・失敗時 bws にフォールバック、`bao` なら OpenBao のみ。`keep` の 22 件は常に bws。CI の OpenBao ログインは `lib/bao-login-ci.sh`(`SECRET_BACKEND=bws` では何もしない)。
 
 ### Provisioning Pattern
 

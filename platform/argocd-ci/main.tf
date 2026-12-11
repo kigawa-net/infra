@@ -97,25 +97,38 @@ resource "github_actions_secret" "argocd_api_token" {
 # 環境へ移動するためのVelocityプラグイン)のCIがharbor.kigawa.netにイメージを
 # pushできるよう、Harbor CI ロボットのクレデンシャル (BWS: harbor-ci-user/
 # harbor-ci-pass。platform/harbor-ci が robot$forgejo-ci を管理) を
-# Actions secretとして配布する。
-data "bitwarden-secrets_secret" "harbor_user" {
-  id = "7aea0c58-d6c1-466e-80f4-b51c0132cd94"
+# Actions secretとして配布する。読み元は SECRET_BACKEND で切替える
+# (既定 bws。bao-first/bao では OpenBao の secret/infra/platform/harbor-ci から読む)。
+data "external" "harbor_user" {
+  program = ["bash", "-c", <<-EOT
+    source "${path.module}/../../lib/bws-retry.sh"
+    source "${path.module}/../../lib/secret-get.sh"
+    value=$(secret_get_value "7aea0c58-d6c1-466e-80f4-b51c0132cd94") || exit 1
+    jq -n --arg value "$value" '{"value": $value}'
+  EOT
+  ]
 }
 
-data "bitwarden-secrets_secret" "harbor_pass" {
-  id = "3d7eb33b-211c-4c86-8fc2-b51c0132cda4"
+data "external" "harbor_pass" {
+  program = ["bash", "-c", <<-EOT
+    source "${path.module}/../../lib/bws-retry.sh"
+    source "${path.module}/../../lib/secret-get.sh"
+    value=$(secret_get_value "3d7eb33b-211c-4c86-8fc2-b51c0132cda4") || exit 1
+    jq -n --arg value "$value" '{"value": $value}'
+  EOT
+  ]
 }
 
 resource "github_actions_secret" "velocity_pr_discovery_harbor_username" {
   repository  = "velocity-pr-discovery"
   secret_name = "HARBOR_USERNAME"
-  value       = data.bitwarden-secrets_secret.harbor_user.value
+  value       = data.external.harbor_user.result.value
 }
 
 resource "github_actions_secret" "velocity_pr_discovery_harbor_password" {
   repository  = "velocity-pr-discovery"
   secret_name = "HARBOR_PASSWORD"
-  value       = data.bitwarden-secrets_secret.harbor_pass.value
+  value       = data.external.harbor_pass.result.value
 }
 
 # kigawa-net-k8s の PR CI dry-runジョブ(.github/workflows/ci.yml)を
