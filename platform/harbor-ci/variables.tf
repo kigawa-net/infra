@@ -66,18 +66,6 @@ variable "bws_project_id" {
   default     = "3f39dcb2-4e04-4c80-bcc4-b3e100e4e27a"
 }
 
-variable "existing_harbor_user_bws_id" {
-  description = "既存 Harbor CI ユーザー名の BWS secret ID (Phase 1 配布元。platform/argocd-ci と同じ harbor-user)"
-  type        = string
-  default     = "929d361e-e599-4b58-b173-b3e201004d0a"
-}
-
-variable "existing_harbor_pass_bws_id" {
-  description = "既存 Harbor CI パスワードの BWS secret ID (Phase 1 配布元。platform/argocd-ci と同じ harbor-pass)"
-  type        = string
-  default     = "13c66d3b-7eb6-4c37-b466-b3e2010057b1"
-}
-
 variable "github_app_id" {
   description = "kigawa-net GitHub App の App ID (platform/github と同じ)"
   type        = string

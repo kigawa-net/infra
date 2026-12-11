@@ -15,13 +15,11 @@ import {
   id = "/robots/16"
 }
 
-data "bitwarden-secrets_secret" "existing_harbor_user" {
-  id = var.existing_harbor_user_bws_id
-}
-
-data "bitwarden-secrets_secret" "existing_harbor_pass" {
-  id = var.existing_harbor_pass_bws_id
-}
+# ロボットのクレデンシャル (Terraform 管理) を配布する。
+# 旧 BWS エントリ (harbor-user/harbor-pass) はクラスタの imagePullSecret
+# (kigawa-net-k8s kigawa-system/secret-provider/harbor-bws.yaml) が参照中の
+# ため残置。同値は Phase 2 適用時に同期済み。将来的に imagePull 側を
+# harbor-ci-user/pass へ切替えたら削除してよい。
 
 locals {
   # Phase 2 有効時はロボットの値を、無効時 (Phase 1) は既存 BWS の値を使う。
@@ -29,8 +27,8 @@ locals {
   # 切替は enable_harbor_robot を true にして apply するだけで配布先まで
   # 切り替わる (利用側 workflow の参照名は HARBOR_USERNAME/HARBOR_PASSWORD
   # で不変)。
-  ci_username = var.enable_harbor_robot ? format("robot$%s", var.robot_name) : data.bitwarden-secrets_secret.existing_harbor_user.value
-  ci_password = var.enable_harbor_robot ? random_password.ci_robot_secret[0].result : data.bitwarden-secrets_secret.existing_harbor_pass.value
+  ci_username = format("robot$%s", var.robot_name)
+  ci_password = random_password.ci_robot_secret[0].result
 }
 
 # --- Harbor システムロボット (管理対象: 既存 robot$forgejo-ci id=16) ---
