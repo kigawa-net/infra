@@ -29,6 +29,7 @@ EOF
 run() { # 外側で NFS_ENSURE_DOCKER / DOCKER_SERVICE_FILE を上書きできる
   : > "$work/log"
   PATH="$work/fakebin:$PATH" FAKE_LOG="$work/log" \
+    FAKE_COUNT="${FAKE_COUNT:-}" NFS_APT_WAIT="${NFS_APT_WAIT:-20}" \
     NFS_BLOCK_SRC="$work/block" NFS_EXPORTS_FILE="$work/exports" \
     NFS_ALLOW_CIDR="192.168.1.0/24" NFS_ENSURE_DOCKER="${NFS_ENSURE_DOCKER:-0}" \
     DOCKER_SERVICE_FILE="${DOCKER_SERVICE_FILE:-$work/no-such.service}" \
@@ -59,7 +60,22 @@ check "手書きがあっても成功する" 0 "$rc"
 check "手書き行を残す" 1 "$(grep -c '^/mnt/data' "$work/exports")"
 check "管理ブロックを追加する" 1 "$(grep -c 'BEGIN kigawa-iac nfs-server' "$work/exports")"
 
-# 4. docker 確保: unit があるときだけ enable --now する
+# 5. apt ロック中は待って再試行する(初回2回はロック失敗、3回目で成功)
+cat > "$work/fakebin/apt-get" <<'EOS'
+#!/bin/sh
+echo "apt-get $*" >> "$FAKE_LOG"
+[ -z "${FAKE_COUNT:-}" ] && exit 0
+n=$(cat "$FAKE_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FAKE_COUNT"
+if [ "$n" -lt 3 ]; then
+  echo "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 99 (apt-get)" >&2
+  exit 100
+fi
+exit 0
+EOS
+chmod +x "$work/fakebin/apt-get"
+: > "$work/apt-count"; FAKE_COUNT="$work/apt-count" NFS_APT_WAIT=0 run; rc=$?
+check "aptロックでも最終的に成功する" 0 "$rc"
+check "apt を3回試す" 3 "$(grep -c '^apt-get install' "$work/log")"
 touch "$work/docker.service"
 NFS_ENSURE_DOCKER=1 DOCKER_SERVICE_FILE="$work/docker.service" run; rc=$?
 check "docker unit ありは成功する" 0 "$rc"

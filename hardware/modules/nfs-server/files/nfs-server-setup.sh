@@ -18,7 +18,26 @@ ENSURE_DOCKER="${NFS_ENSURE_DOCKER:-1}"
 DOCKER_SERVICE_FILE="${DOCKER_SERVICE_FILE:-/lib/systemd/system/docker.service}"
 MARK="kigawa-iac nfs-server"
 
-apt-get install -y nfs-kernel-server
+export DEBIAN_FRONTEND=noninteractive
+
+# unattended-upgrades 等が apt を掴んでいることがある(main はデスクトップ用途で常時稼働)。
+# ロック中は待って再試行し、それ以外の失敗は即座に止める。
+APT_LOG="$(mktemp)"
+APT_WAIT="${NFS_APT_WAIT:-20}"
+for i in $(seq 1 30); do
+  if apt-get install -y nfs-kernel-server >"$APT_LOG" 2>&1; then
+    break
+  elif grep -q "Could not get lock" "$APT_LOG" && [ "$i" -lt 30 ]; then
+    echo "apt is locked, waiting ${APT_WAIT}s ($i/30)..."
+    sleep "$APT_WAIT"
+  else
+    echo "apt-get install failed:"
+    cat "$APT_LOG"
+    rm -f "$APT_LOG"
+    exit 1
+  fi
+done
+rm -f "$APT_LOG"
 
 # 管理ブロックを冪等に適用する(手書き行は残す。再適用で重複しない)。
 BLOCK_SRC="$BLOCK_SRC" EXPORTS_FILE="$EXPORTS_FILE" MARK="$MARK" python3 - <<'EOF'
