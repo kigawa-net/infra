@@ -2,9 +2,9 @@
 # Ubuntu リポジトリの docker.io を入れる。/ は空き 319G あり問題なし。
 resource "null_resource" "docker_engine" {
   triggers = {
-    host         = var.host
-    packages     = join(" ", var.packages)
-    script_hash  = sha256(file("${path.module}/files/docker-engine-setup.sh"))
+    host        = var.host
+    packages    = join(" ", var.packages)
+    script_hash = sha256(file("${path.module}/files/docker-engine-setup.sh"))
   }
 
   connection {
