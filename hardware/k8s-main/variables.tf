@@ -64,3 +64,14 @@ variable "node_cidr" {
   type        = string
   default     = "192.168.1.0/24"
 }
+
+variable "k8s_api_vip" {
+  description = "API サーバーの VIP(kube-vip)。main の /etc/hosts に k8s.kigawa.net として固定する。main は有線と無線の両方に DNS があり、無線側は k8s.kigawa.net を公開 IP に解決する。hostNetwork の Pod(kube-proxy など)は resolv.conf の上流を直接引くため、systemd-resolved のルーティングドメインでは防げない"
+  type        = string
+  default     = "10.0.0.100"
+}
+
+variable "k8s_api_hostname" {
+  type    = string
+  default = "k8s.kigawa.net"
+}

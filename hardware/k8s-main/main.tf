@@ -454,3 +454,74 @@ resource "null_resource" "k8s_firewall" {
     ]
   }
 }
+
+# main の /etc/hosts に、API の名前を VIP で固定する。
+# main は有線(内部 DNS)と無線(別ルーターの DNS)の両方を持ち、無線側の DNS は k8s.kigawa.net を
+# 公開 IP(74.208.55.86、6443 は届かない)に解決する。kube-proxy は hostNetwork の Pod で、kubelet が渡す
+# resolv.conf の上流サーバーを直接引くため、systemd-resolved のルーティングドメインでは防げず、
+# API に届かず Service の同期が止まった(2026-12-11。Service IP 経由の DNS が約半数失敗し、DaemonSet が CrashLoop)。
+# hostNetwork の Pod は、ノードの /etc/hosts を共有する。VIP は kube-vip で固定。
+# マーカー(kigawa-iac)の行だけを書き換える。冪等。
+resource "null_resource" "api_hosts" {
+  triggers = {
+    host         = var.host
+    api_vip      = var.k8s_api_vip
+    api_hostname = var.k8s_api_hostname
+    # 既に適用済みのノードで再実行したいときは、この値を上げる。
+    hosts_script_version = "1"
+  }
+
+  # 同じ tmpfs の置き場所(local.worker_secret_dir)を使う resource と、同時に走らせない。
+  depends_on = [null_resource.worker_node, null_resource.nfs_client, null_resource.k8s_firewall]
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      VIP='${var.k8s_api_vip}'
+      NAME='${var.k8s_api_hostname}'
+      MARK='# kigawa-iac'
+      line="$VIP $NAME $MARK"
+      # マーカー付きの行だけを置き換える(他の行には触れない)。既に同じ行なら何もしない。
+      if grep -qxF "$line" /etc/hosts; then
+        echo "hosts entry already present"
+        exit 0
+      fi
+      tmp=$(mktemp)
+      grep -vE "[[:space:]]$NAME[[:space:]]+$MARK\$" /etc/hosts > "$tmp" || true
+      printf '%s\n' "$line" >> "$tmp"
+      cat "$tmp" > /etc/hosts
+      rm -f "$tmp"
+    SCRIPT
+    destination = "/tmp/k8s-api-hosts-setup.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-api-hosts-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-api-hosts-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}
