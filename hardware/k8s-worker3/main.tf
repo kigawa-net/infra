@@ -394,3 +394,56 @@ module "journald_limit" {
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
 }
+
+# in-tree NFS volumes (opencode-backend 等) に必要な mount.nfs を用意する。
+# worker3 に nfs-common が無く FailedMount したため (worker4 には有り)。
+# worker_node (triggers なし) とは別の resource にする。full 再プロビジョニング
+# (kubelet/containerd の purge を含む) を避け、本パッケージだけを入れる。
+resource "null_resource" "nfs_client" {
+  triggers = {
+    host = var.host
+  }
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      if [ -x /sbin/mount.nfs ] || [ -x /usr/sbin/mount.nfs ]; then
+        echo "nfs-common already present"
+        exit 0
+      fi
+      apt-get update -y
+      DEBIAN_FRONTEND=noninteractive apt-get install -y nfs-common
+    SCRIPT
+    destination = "/tmp/nfs-client-setup.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/nfs-client-setup.sh < ${local.secret_dir}/sudo-pass; rc=$?; rm -f /tmp/nfs-client-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}
