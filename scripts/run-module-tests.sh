@@ -38,6 +38,7 @@ tests=(
   hardware/modules/manifests-guard/test-manifests-guard.sh
   hardware/modules/needrestart-exclude/test-needrestart-exclude.sh
   hardware/modules/nfs-server/test-nfs-server-setup.sh
+  hardware/modules/docker-engine/test-docker-engine-setup.sh
   hardware/modules/openbao-auto-unseal/test-openbao-auto-unseal.sh
   hardware/modules/openbao-backup/test-openbao-backup.sh
   hardware/modules/openbao-node/test-openbao-node.sh
