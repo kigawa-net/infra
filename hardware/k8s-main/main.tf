@@ -387,3 +387,70 @@ resource "null_resource" "canal_label" {
     EOT
   }
 }
+
+# main は開発 PC でもあり、ufw が有効(既定: incoming deny / routed deny)。k8s の worker として必要な通信を許可する。
+# 許可が無いと、(1) API サーバーから kubelet(10250)に届かず kubectl logs/exec が失敗し、
+# (2) 他ノードからの VXLAN(8472/udp)が届かず、(3) cni0 の Pod の通信が転送の既定 deny で落ちる。
+# 2026-12-11 に、main 上の DaemonSet の Pod が CrashLoopBackOff になった原因。
+# ufw が無効・未導入なら何もしない。ルールの追加は冪等(既にあれば、ufw が "Skipping adding existing rule" と返す)。
+# 一度足したルールは、この resource を消しても自動では消えない(ufw delete が要る)。
+resource "null_resource" "k8s_firewall" {
+  triggers = {
+    host      = var.host
+    node_cidr = var.node_cidr
+    # 既に適用済みのノードで再実行したいときは、この値を上げる。
+    firewall_script_version = "1"
+  }
+
+  # 同じ tmpfs の置き場所(local.worker_secret_dir)を使う resource と、同時に走らせない。
+  depends_on = [null_resource.worker_node, null_resource.nfs_client]
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      NODE_CIDR='${var.node_cidr}'
+      if ! command -v ufw >/dev/null 2>&1 || ! ufw status 2>/dev/null | grep -q "^Status: active"; then
+        echo "ufw is inactive or missing, skipping firewall rules"
+        exit 0
+      fi
+      ufw allow from "$NODE_CIDR" to any port 10250 proto tcp comment 'kubelet (kigawa-iac)'
+      ufw allow from "$NODE_CIDR" to any port 8472 proto udp comment 'flannel vxlan (kigawa-iac)'
+      for dev in cni0 flannel.1; do
+        ufw allow in on "$dev" comment "k8s pod network $dev (kigawa-iac)"
+        ufw route allow in on "$dev" comment "k8s pod network $dev (kigawa-iac)"
+        ufw route allow out on "$dev" comment "k8s pod network $dev (kigawa-iac)"
+      done
+    SCRIPT
+    destination = "/tmp/k8s-firewall-setup.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-firewall-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-firewall-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}

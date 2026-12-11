@@ -58,3 +58,9 @@ variable "node_name" {
   type        = string
   default     = "main"
 }
+
+variable "node_cidr" {
+  description = "ノード間の通信(kubelet の 10250/tcp、flannel の VXLAN 8472/udp)を許可する CIDR。クラスタのノードが居る自宅 LAN"
+  type        = string
+  default     = "192.168.1.0/24"
+}
