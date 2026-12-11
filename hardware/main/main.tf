@@ -2,7 +2,7 @@
 # 当面は opencode-backend pod 用の NFS サーバだけ。将来の main 固有設定もここに足す。
 data "external" "ssh_key" {
   program = ["bash", "-c", <<-EOT
-    source "${path.module}/../lib/bws-retry.sh"
+    source "${path.module}/../../lib/bws-retry.sh"
     value=$(bws_get_value "${var.ssh_key_bitwarden_id}") || exit 1
     # bwsが503等で空/nullを返すと、空の値のまま後続のSSH/sudoに進んでしまう
     # (2026-10-03のionos障害と同じ構造)。空ならエラーにしてplan/applyを止める。
@@ -17,7 +17,7 @@ data "external" "ssh_key" {
 
 data "external" "sudo_password" {
   program = ["bash", "-c", <<-EOT
-    source "${path.module}/../lib/bws-retry.sh"
+    source "${path.module}/../../lib/bws-retry.sh"
     value=$(bws_get_value "${var.sudo_password_bitwarden_id}") || exit 1
     if [ -z "$value" ] || [ "$value" = "null" ]; then
       echo "sudo_password: bws secret is empty" >&2
