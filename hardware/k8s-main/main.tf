@@ -345,3 +345,45 @@ resource "null_resource" "nfs_client" {
     ]
   }
 }
+
+# canal の DaemonSet は nodeSelector に canal-cni=enabled を持つ。このラベルが無いノードには
+# CNI の Pod が入らず、Pod のネットワークが成立しない(2026-12-11 に main で、nfd・virt-handler などが
+# CrashLoopBackOff になった)。join しただけでは付かないので、ここで付ける。
+# worker_node の再作成(kubelet/containerd の purge)を避けるため、専用の resource にする。
+# 秘密はコマンド文字列に入れない(join_info と同じく、sudo パスワードは here-string の標準入力で渡す)。
+resource "null_resource" "canal_label" {
+  triggers = {
+    node_name          = var.node_name
+    control_plane_host = var.control_plane_host
+    # 既に join 済みのノードで再実行したいときは、この値を上げる。
+    label_script_version = "1"
+  }
+
+  depends_on = [null_resource.worker_node]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      source "${path.module}/../../lib/bws-retry.sh"
+      ssh_key=$(bws_get_value "${var.control_plane_ssh_key_bitwarden_id}") || exit 1
+      sudo_pass=$(bws_get_value "${var.control_plane_sudo_password_bitwarden_id}") || exit 1
+      if [ -z "$ssh_key" ] || [ "$ssh_key" = "null" ] || [ -z "$sudo_pass" ] || [ "$sudo_pass" = "null" ]; then
+        echo "canal_label: bws secret is empty" >&2
+        exit 1
+      fi
+
+      tmpkey=$(mktemp)
+      trap 'rm -f "$tmpkey"' EXIT
+      chmod 600 "$tmpkey"
+      printf '%s\n' "$ssh_key" > "$tmpkey"
+
+      ssh \
+        -i "$tmpkey" \
+        -o StrictHostKeyChecking=no \
+        -o BatchMode=yes \
+        "${var.control_plane_ssh_user}@${var.control_plane_host}" \
+        "sudo -S -p \"\" kubectl --kubeconfig /etc/kubernetes/admin.conf label node ${var.node_name} canal-cni=enabled --overwrite" <<<"$sudo_pass"
+    EOT
+  }
+}

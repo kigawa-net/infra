@@ -52,3 +52,9 @@ variable "core_router_vip" {
   type        = string
   default     = "192.168.1.200"
 }
+
+variable "node_name" {
+  description = "main の Kubernetes ノード名。canal(Pod ネットワーク)の DaemonSet は nodeSelector の canal-cni=enabled が付いたノードにだけ入るため、このノードにラベルを付ける"
+  type        = string
+  default     = "main"
+}
