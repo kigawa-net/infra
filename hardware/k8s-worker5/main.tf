@@ -159,9 +159,6 @@ resource "null_resource" "worker_node" {
       # Unused image layers were filling the root disk and tripping kubelet's
       # disk-pressure eviction threshold. Prune daily via crictl.
       apt-get install -y cri-tools
-      # in-tree NFS volumes (e.g. opencode-backend) need /sbin/mount.nfs.
-      # worker3 lacked it -> FailedMount (worker4 had it). Install everywhere.
-      apt-get install -y nfs-common
       printf 'runtime-endpoint: unix:///run/containerd/containerd.sock\n' > /etc/crictl.yaml
 
       cat > /etc/systemd/system/containerd-image-prune.service <<'UNIT'
@@ -326,4 +323,57 @@ module "nvidia_gpu_node" {
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
   driver_package  = var.nvidia_driver_package
+}
+
+# in-tree NFS volumes (opencode-backend 等) に必要な mount.nfs を用意する。
+# worker3 に nfs-common が無く FailedMount したため (worker4 には有り)。
+# worker_node の再作成 (kubelet/containerd の purge を含む) を避け、
+# 本パッケージだけを入れる専用 resource。
+resource "null_resource" "nfs_client" {
+  triggers = {
+    host = var.host
+  }
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      if [ -x /sbin/mount.nfs ] || [ -x /usr/sbin/mount.nfs ]; then
+        echo "nfs-common already present"
+        exit 0
+      fi
+      apt-get update -y
+      DEBIAN_FRONTEND=noninteractive apt-get install -y nfs-common
+    SCRIPT
+    destination = "/tmp/nfs-client-setup.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/nfs-client-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/nfs-client-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
 }
