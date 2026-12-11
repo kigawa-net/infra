@@ -159,6 +159,9 @@ resource "null_resource" "worker_node" {
       # Unused image layers were filling the root disk and tripping kubelet's
       # disk-pressure eviction threshold. Prune daily via crictl.
       apt-get install -y cri-tools
+      # in-tree NFS volumes (e.g. opencode-backend) need /sbin/mount.nfs.
+      # worker3 lacked it -> FailedMount (worker4 had it). Install everywhere.
+      apt-get install -y nfs-common
       printf 'runtime-endpoint: unix:///run/containerd/containerd.sock\n' > /etc/crictl.yaml
 
       cat > /etc/systemd/system/containerd-image-prune.service <<'UNIT'
