@@ -28,6 +28,16 @@ data "external" "sudo_password" {
   ]
 }
 
+# opencode-backend pod のイメージビルド用。docker-ce は削除済みのため docker.io を入れる。
+module "docker_engine" {
+  source = "../modules/docker-engine"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+}
+
 # opencode-backend pod が state(/home/kigawa/.local/...)と /home/kigawa/dev を
 # 共有するための NFS export。切替運用 (pod と main の同時起動は SQLite 破損の恐れ)。
 module "nfs_server" {
