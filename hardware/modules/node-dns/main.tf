@@ -44,11 +44,13 @@ locals {
 }
 
 resource "null_resource" "node_dns" {
-  triggers = {
+  # revision は既定値("1")のときキーごと省く。足すと、既に適用済みの他ノードも triggers が変わり、再適用されてしまう
+  triggers = merge({
     host         = var.host
     conf         = local.conf
     apply_script = sha256(local.apply_script)
-  }
+    }, var.revision == "1" ? {} : { revision = var.revision }
+  )
 
   connection {
     type        = "ssh"

@@ -287,6 +287,8 @@ module "node_dns" {
   ssh_user        = var.ssh_user
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
+  # 2026-12-12: 実機に 10-internal-dns.conf が無く、kube-proxy が k8s.kigawa.net を公開IPに解決していたため再適用
+  revision = "2"
 }
 
 # in-tree NFS volumes (opencode-backend 等) に必要な mount.nfs を用意する。
