@@ -38,3 +38,9 @@ variable "verify_prefix" {
   type    = string
   default = "10."
 }
+
+variable "revision" {
+  description = "再適用用の版。null_resource は triggers が変わらないと再実行されないため、実機の設定が消えた/ずれたノードだけ、この値を上げて再適用する"
+  type        = string
+  default     = "1"
+}
