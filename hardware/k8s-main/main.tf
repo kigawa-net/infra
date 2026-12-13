@@ -390,6 +390,46 @@ resource "null_resource" "canal_label" {
   }
 }
 
+# gpu-operator の operands(driver・toolkit・device-plugin などの DaemonSet)を、main に載せない。
+# nvidia.com/gpu.deploy.operands=false が付いたノードには、operands の Pod が入らない。手動で付けていたものを IaC に取り込む。
+# canal_label と同じく、worker_node の再作成を避けるため、専用の resource にする。--overwrite なので冪等。
+resource "null_resource" "gpu_operands_label" {
+  triggers = {
+    node_name          = var.node_name
+    control_plane_host = var.control_plane_host
+    # 既に適用済みのノードで再実行したいときは、この値を上げる。
+    label_script_version = "1"
+  }
+
+  depends_on = [null_resource.worker_node]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      source "${path.module}/../../lib/bws-retry.sh"
+      ssh_key=$(bws_get_value "${var.control_plane_ssh_key_bitwarden_id}") || exit 1
+      sudo_pass=$(bws_get_value "${var.control_plane_sudo_password_bitwarden_id}") || exit 1
+      if [ -z "$ssh_key" ] || [ "$ssh_key" = "null" ] || [ -z "$sudo_pass" ] || [ "$sudo_pass" = "null" ]; then
+        echo "gpu_operands_label: bws secret is empty" >&2
+        exit 1
+      fi
+
+      tmpkey=$(mktemp)
+      trap 'rm -f "$tmpkey"' EXIT
+      chmod 600 "$tmpkey"
+      printf '%s\n' "$ssh_key" > "$tmpkey"
+
+      ssh \
+        -i "$tmpkey" \
+        -o StrictHostKeyChecking=no \
+        -o BatchMode=yes \
+        "${var.control_plane_ssh_user}@${var.control_plane_host}" \
+        "sudo -S -p \"\" kubectl --kubeconfig /etc/kubernetes/admin.conf label node ${var.node_name} nvidia.com/gpu.deploy.operands=false --overwrite" <<<"$sudo_pass"
+    EOT
+  }
+}
+
 # main は開発 PC でもあり、ufw が有効(既定: incoming deny / routed deny)。k8s の worker として必要な通信を許可する。
 # 許可が無いと、(1) API サーバーから kubelet(10250)に届かず kubectl logs/exec が失敗し、
 # (2) 他ノードからの VXLAN(8472/udp)が届かず、(3) cni0 の Pod の通信が転送の既定 deny で落ちる。
@@ -526,6 +566,78 @@ resource "null_resource" "api_hosts" {
   provisioner "remote-exec" {
     inline = [
       "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-api-hosts-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-api-hosts-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}
+
+# 有線の NetworkManager 接続に、ルーティングドメイン(~kigawa.net・~onemc.world)を持たせる。
+# main は有線と無線(別ルーター)の DNS を両方持つ。内部ドメインを、有線側の DNS に向けるための設定。
+# プロファイルの書き換えだけで、接続の再適用(nmcli device reapply)はしない。再適用はリンクの設定を変えるので、
+# 反映が要るときは、手で確認しながら行う(次に接続が上がったときにも反映される)。冪等(同じ値なら何もしない)。
+resource "null_resource" "nm_dns_search" {
+  triggers = {
+    host       = var.host
+    nic        = var.node_nic
+    dns_search = join(",", var.node_dns_search)
+    # 既に適用済みのノードで再実行したいときは、この値を上げる。
+    nm_script_version = "1"
+  }
+
+  # 同じ tmpfs の置き場所(local.worker_secret_dir)を使う resource と、同時に走らせない。
+  depends_on = [null_resource.worker_node, null_resource.nfs_client, null_resource.k8s_firewall, null_resource.api_hosts]
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      NIC='${var.node_nic}'
+      WANT='${join(",", [for d in var.node_dns_search : "~${d}"])}'
+      if ! command -v nmcli >/dev/null 2>&1; then
+        echo "nmcli is missing, skipping"
+        exit 0
+      fi
+      con=$(nmcli -g GENERAL.CONNECTION device show "$NIC" 2>/dev/null || true)
+      if [ -z "$con" ]; then
+        echo "no active NetworkManager connection on $NIC, skipping"
+        exit 0
+      fi
+      have=$(nmcli -g ipv4.dns-search connection show "$con")
+      if [ "$have" = "$WANT" ]; then
+        echo "dns-search already set on '$con'"
+        exit 0
+      fi
+      nmcli connection modify "$con" ipv4.dns-search "$WANT"
+      echo "dns-search on '$con': '$have' -> '$WANT'(再適用はしていない)"
+    SCRIPT
+    destination = "/tmp/k8s-nm-dns-search-setup.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-nm-dns-search-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-nm-dns-search-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
     ]
   }
 }

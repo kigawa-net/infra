@@ -75,3 +75,15 @@ variable "k8s_api_hostname" {
   type    = string
   default = "k8s.kigawa.net"
 }
+
+variable "node_nic" {
+  description = "main の有線 NIC。NetworkManager の接続(プロファイル)は、この NIC に紐づくものを使う"
+  type        = string
+  default     = "enp9s0"
+}
+
+variable "node_dns_search" {
+  description = "有線の接続に設定する ipv4.dns-search(ルーティングドメイン。先頭の ~ はスクリプトが付ける)"
+  type        = list(string)
+  default     = ["kigawa.net", "onemc.world"]
+}
