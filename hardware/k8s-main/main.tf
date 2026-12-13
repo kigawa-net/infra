@@ -347,3 +347,185 @@ resource "null_resource" "nfs_client" {
     ]
   }
 }
+
+# canal の DaemonSet は nodeSelector に canal-cni=enabled を持つ。このラベルが無いノードには
+# CNI の Pod が入らず、Pod のネットワークが成立しない(2026-12-11 に main で、nfd・virt-handler などが
+# CrashLoopBackOff になった)。join しただけでは付かないので、ここで付ける。
+# worker_node の再作成(kubelet/containerd の purge)を避けるため、専用の resource にする。
+# 秘密はコマンド文字列に入れない(join_info と同じく、sudo パスワードは here-string の標準入力で渡す)。
+resource "null_resource" "canal_label" {
+  triggers = {
+    node_name          = var.node_name
+    control_plane_host = var.control_plane_host
+    # 既に join 済みのノードで再実行したいときは、この値を上げる。
+    label_script_version = "1"
+  }
+
+  depends_on = [null_resource.worker_node]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      source "${path.module}/../../lib/bws-retry.sh"
+      ssh_key=$(bws_get_value "${var.control_plane_ssh_key_bitwarden_id}") || exit 1
+      sudo_pass=$(bws_get_value "${var.control_plane_sudo_password_bitwarden_id}") || exit 1
+      if [ -z "$ssh_key" ] || [ "$ssh_key" = "null" ] || [ -z "$sudo_pass" ] || [ "$sudo_pass" = "null" ]; then
+        echo "canal_label: bws secret is empty" >&2
+        exit 1
+      fi
+
+      tmpkey=$(mktemp)
+      trap 'rm -f "$tmpkey"' EXIT
+      chmod 600 "$tmpkey"
+      printf '%s\n' "$ssh_key" > "$tmpkey"
+
+      ssh \
+        -i "$tmpkey" \
+        -o StrictHostKeyChecking=no \
+        -o BatchMode=yes \
+        "${var.control_plane_ssh_user}@${var.control_plane_host}" \
+        "sudo -S -p \"\" kubectl --kubeconfig /etc/kubernetes/admin.conf label node ${var.node_name} canal-cni=enabled --overwrite" <<<"$sudo_pass"
+    EOT
+  }
+}
+
+# main は開発 PC でもあり、ufw が有効(既定: incoming deny / routed deny)。k8s の worker として必要な通信を許可する。
+# 許可が無いと、(1) API サーバーから kubelet(10250)に届かず kubectl logs/exec が失敗し、
+# (2) 他ノードからの VXLAN(8472/udp)が届かず、(3) cni0 の Pod の通信が転送の既定 deny で落ちる。
+# 2026-12-11 に、main 上の DaemonSet の Pod が CrashLoopBackOff になった原因。
+# ufw が無効・未導入なら何もしない。ルールの追加は冪等(既にあれば、ufw が "Skipping adding existing rule" と返す)。
+# canal(Calico の policy + flannel)の Pod は、cni0 ではなく、Pod ごとの veth(cali*)から入る。Pod → Service VIP(IPVS は INPUT を通る)と
+# Pod → 外への転送は、cali+ を許可しないと ufw に落とされる(2026-12-14。DNS が引けず、Forgejo が DB に繋がらなかった)。
+# 一度足したルールは、この resource を消しても自動では消えない(ufw delete が要る)。
+resource "null_resource" "k8s_firewall" {
+  triggers = {
+    host      = var.host
+    node_cidr = var.node_cidr
+    # 既に適用済みのノードで再実行したいときは、この値を上げる。
+    firewall_script_version = "2"
+  }
+
+  # 同じ tmpfs の置き場所(local.worker_secret_dir)を使う resource と、同時に走らせない。
+  depends_on = [null_resource.worker_node, null_resource.nfs_client]
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      NODE_CIDR='${var.node_cidr}'
+      if ! command -v ufw >/dev/null 2>&1 || ! ufw status 2>/dev/null | grep -q "^Status: active"; then
+        echo "ufw is inactive or missing, skipping firewall rules"
+        exit 0
+      fi
+      ufw allow from "$NODE_CIDR" to any port 10250 proto tcp comment 'kubelet (kigawa-iac)'
+      ufw allow from "$NODE_CIDR" to any port 8472 proto udp comment 'flannel vxlan (kigawa-iac)'
+      for dev in cni0 flannel.1 "cali+"; do
+        ufw allow in on "$dev" comment "k8s pod network $dev (kigawa-iac)"
+        ufw route allow in on "$dev" comment "k8s pod network $dev (kigawa-iac)"
+        ufw route allow out on "$dev" comment "k8s pod network $dev (kigawa-iac)"
+      done
+    SCRIPT
+    destination = "/tmp/k8s-firewall-setup.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-firewall-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-firewall-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}
+
+# main の /etc/hosts に、API の名前を VIP で固定する。
+# main は有線(内部 DNS)と無線(別ルーターの DNS)の両方を持ち、無線側の DNS は k8s.kigawa.net を
+# 公開 IP(74.208.55.86、6443 は届かない)に解決する。kube-proxy は hostNetwork の Pod で、kubelet が渡す
+# resolv.conf の上流サーバーを直接引くため、systemd-resolved のルーティングドメインでは防げず、
+# API に届かず Service の同期が止まった(2026-12-11。Service IP 経由の DNS が約半数失敗し、DaemonSet が CrashLoop)。
+# hostNetwork の Pod は、ノードの /etc/hosts を共有する。VIP は kube-vip で固定。
+# マーカー(kigawa-iac)の行だけを書き換える。冪等。
+resource "null_resource" "api_hosts" {
+  triggers = {
+    host         = var.host
+    api_vip      = var.k8s_api_vip
+    api_hostname = var.k8s_api_hostname
+    # 既に適用済みのノードで再実行したいときは、この値を上げる。
+    hosts_script_version = "1"
+  }
+
+  # 同じ tmpfs の置き場所(local.worker_secret_dir)を使う resource と、同時に走らせない。
+  depends_on = [null_resource.worker_node, null_resource.nfs_client, null_resource.k8s_firewall]
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      VIP='${var.k8s_api_vip}'
+      NAME='${var.k8s_api_hostname}'
+      MARK='# kigawa-iac'
+      line="$VIP $NAME $MARK"
+      # マーカー付きの行だけを置き換える(他の行には触れない)。既に同じ行なら何もしない。
+      if grep -qxF "$line" /etc/hosts; then
+        echo "hosts entry already present"
+        exit 0
+      fi
+      tmp=$(mktemp)
+      grep -vE "[[:space:]]$NAME[[:space:]]+$MARK\$" /etc/hosts > "$tmp" || true
+      printf '%s\n' "$line" >> "$tmp"
+      cat "$tmp" > /etc/hosts
+      rm -f "$tmp"
+    SCRIPT
+    destination = "/tmp/k8s-api-hosts-setup.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-api-hosts-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-api-hosts-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}
