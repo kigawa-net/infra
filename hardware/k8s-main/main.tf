@@ -393,13 +393,15 @@ resource "null_resource" "canal_label" {
 # (2) 他ノードからの VXLAN(8472/udp)が届かず、(3) cni0 の Pod の通信が転送の既定 deny で落ちる。
 # 2026-12-11 に、main 上の DaemonSet の Pod が CrashLoopBackOff になった原因。
 # ufw が無効・未導入なら何もしない。ルールの追加は冪等(既にあれば、ufw が "Skipping adding existing rule" と返す)。
+# canal(Calico の policy + flannel)の Pod は、cni0 ではなく、Pod ごとの veth(cali*)から入る。Pod → Service VIP(IPVS は INPUT を通る)と
+# Pod → 外への転送は、cali+ を許可しないと ufw に落とされる(2026-12-14。DNS が引けず、Forgejo が DB に繋がらなかった)。
 # 一度足したルールは、この resource を消しても自動では消えない(ufw delete が要る)。
 resource "null_resource" "k8s_firewall" {
   triggers = {
     host      = var.host
     node_cidr = var.node_cidr
     # 既に適用済みのノードで再実行したいときは、この値を上げる。
-    firewall_script_version = "1"
+    firewall_script_version = "2"
   }
 
   # 同じ tmpfs の置き場所(local.worker_secret_dir)を使う resource と、同時に走らせない。
@@ -439,7 +441,7 @@ resource "null_resource" "k8s_firewall" {
       fi
       ufw allow from "$NODE_CIDR" to any port 10250 proto tcp comment 'kubelet (kigawa-iac)'
       ufw allow from "$NODE_CIDR" to any port 8472 proto udp comment 'flannel vxlan (kigawa-iac)'
-      for dev in cni0 flannel.1; do
+      for dev in cni0 flannel.1 "cali+"; do
         ufw allow in on "$dev" comment "k8s pod network $dev (kigawa-iac)"
         ufw route allow in on "$dev" comment "k8s pod network $dev (kigawa-iac)"
         ufw route allow out on "$dev" comment "k8s pod network $dev (kigawa-iac)"
