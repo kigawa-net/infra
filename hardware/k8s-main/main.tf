@@ -443,7 +443,7 @@ resource "null_resource" "k8s_firewall" {
     host      = var.host
     node_cidr = var.node_cidr
     # 既に適用済みのノードで再実行したいときは、この値を上げる。
-    firewall_script_version = "2"
+    firewall_script_version = "3"
   }
 
   # 同じ tmpfs の置き場所(local.worker_secret_dir)を使う resource と、同時に走らせない。
@@ -483,6 +483,14 @@ resource "null_resource" "k8s_firewall" {
       fi
       ufw allow from "$NODE_CIDR" to any port 10250 proto tcp comment 'kubelet (kigawa-iac)'
       ufw allow from "$NODE_CIDR" to any port 8472 proto udp comment 'flannel vxlan (kigawa-iac)'
+      # hostNetwork の exporter。Pod からノード IP へ出ると NAT されて送信元が
+      # ノード IP になるため、-i flannel.1 の許可では通らない。10250/8472 と同じく
+      # NODE_CIDR からのみ開ける。無いと Prometheus の 3 ターゲットが恒久的に
+      # InstanceDown になる(2026-12-14: kube-proxy 10249 / conntrack-exporter 9500 /
+      # metallb speaker 7472)。
+      ufw allow from "$NODE_CIDR" to any port 10249 proto tcp comment 'kube-proxy metrics (kigawa-iac)'
+      ufw allow from "$NODE_CIDR" to any port 9500 proto tcp comment 'conntrack-exporter metrics (kigawa-iac)'
+      ufw allow from "$NODE_CIDR" to any port 7472 proto tcp comment 'metallb speaker metrics (kigawa-iac)'
       for dev in cni0 flannel.1 "cali+"; do
         ufw allow in on "$dev" comment "k8s pod network $dev (kigawa-iac)"
         ufw route allow in on "$dev" comment "k8s pod network $dev (kigawa-iac)"
