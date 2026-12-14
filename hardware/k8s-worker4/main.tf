@@ -79,3 +79,16 @@ module "journald_limit" {
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
 }
+
+# containerd の未使用イメージを毎日削除する(kigawa-net/infra#668)。
+# worker4 は rootfs が 85% に達して DiskPressure を繰り返していた。
+# kubelet の image GC が imageFs を数えられない場合の保険として、ホスト側で
+# crictl rmi --prune を回す。インストール時に一度実行する。
+module "containerd_prune" {
+  source = "../modules/containerd-prune"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+}
