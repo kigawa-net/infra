@@ -12,13 +12,24 @@ locals {
     set -eo pipefail
     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+    # パッケージを先に入れる。順序を逆にすると、パッケージが持つ
+    # /etc/default/earlyoom と衝突して dpkg が conffile の確認待ちで止まる
+    # (2026-12-14 の初回 apply がこれで失敗した)。
+    if ! dpkg -s earlyoom 2>/dev/null | grep -q '^Status: install ok installed'; then
+      apt-get update -qq || true
+      DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a \
+        apt-get install -y -qq \
+          -o Dpkg::Options::=--force-confold \
+          -o Dpkg::Options::=--force-confdef earlyoom || {
+          # 前回の apply が configure 途中で落ちている場合は、ここで立て直す
+          DEBIAN_FRONTEND=noninteractive dpkg --force-confold --configure -a
+        }
+    fi
+
+    # 引数はパッケージの conffile をそのまま上書きする(force-confold で守るのは
+    # あくまでパッケージ側の既定値なので、こちらが最後に書けばよい)。
     install -m 0644 /tmp/earlyoom.defaults /etc/default/earlyoom
     rm -f /tmp/earlyoom.defaults
-
-    if ! command -v earlyoom >/dev/null 2>&1; then
-      apt-get update -qq || true
-      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq earlyoom
-    fi
 
     # 既定の unit は EnvironmentFile を読む。パッケージ更新で unit が変わっても
     # 引数は /etc/default/earlyoom 側に置いているので影響を受けない。
