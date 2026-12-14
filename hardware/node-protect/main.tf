@@ -46,7 +46,25 @@ module "node_earlyoom" {
   sudo_password   = data.external.sudo_password.result.value
 }
 
+# rootfs が 75% を超えているときだけ、1 時間ごとに未使用イメージを消す。
+# 1 日 1 回では、Pod の一斉再作成による 15GiB 級の段(kigawa-net/infra#668)に
+# 追いつけない。閾値未満では何もしないので、通常時の再 pull は起きない。
+module "containerd_prune" {
+  source   = "../modules/containerd-prune"
+  for_each = var.worker_hosts
+
+  host            = each.value
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+}
+
 output "earlyoom_nodes" {
   description = "earlyoom を入れたノード"
   value       = sort(keys(module.node_earlyoom))
+}
+
+output "containerd_prune_nodes" {
+  description = "閾値付き prune タイマーを入れたノード"
+  value       = sort(keys(module.containerd_prune))
 }
