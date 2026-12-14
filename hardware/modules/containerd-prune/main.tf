@@ -21,7 +21,7 @@ locals {
     WantedBy=timers.target
     UNIT
 
-  units_hash = sha256(local.service_unit + local.timer_unit)
+  units_hash = sha256("${local.service_unit}${local.timer_unit}")
 
   setup_script = <<-SCRIPT
     #!/bin/bash
