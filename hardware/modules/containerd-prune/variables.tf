@@ -36,9 +36,9 @@ variable "threshold_percent" {
 }
 
 variable "schedule" {
-  description = "確認の実行間隔(systemd の OnCalendar)"
+  description = "確認の実行間隔(systemd の OnCalendar)。段は 20 分ほどで 15GiB 進むため、1 時間では取りこぼす"
   type        = string
-  default     = "hourly"
+  default     = "*:0/15"
 }
 
 variable "prune_on_install" {
