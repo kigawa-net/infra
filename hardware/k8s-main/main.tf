@@ -641,3 +641,68 @@ resource "null_resource" "nm_dns_search" {
     ]
   }
 }
+
+# 古い flannel の CNI 設定(/etc/cni/net.d/10-flannel.conflist)を消す。
+# canal へ移行したあとも残っていて、canal の設定(10-canal.conflist)が使えない間に作られた Pod が
+# flannel(cni0、IPAM の保存先 cbr0)側で IP を取り、canal(cali*、保存先 k8s-pod-network)側の Pod と
+# 同じ IP になった(2026-12-14。172.16.5.9 が mcp-growi と virt-handler で重複し、virt-handler が
+# API に届かず 487 回再起動した)。canal の設定がある場合だけ消す。冪等。
+# 既存の Pod には触らない。cni0 側の Pod は、削除して作り直すと canal 側で作られる。
+resource "null_resource" "stale_flannel_cni_conf" {
+  triggers = {
+    host = var.host
+    # 既に適用済みのノードで再実行したいときは、この値を上げる。
+    cni_conf_script_version = "1"
+  }
+
+  # 同じ tmpfs の置き場所(local.worker_secret_dir)を使う resource と、同時に走らせない。
+  depends_on = [null_resource.worker_node, null_resource.nfs_client, null_resource.k8s_firewall, null_resource.api_hosts, null_resource.nm_dns_search]
+
+  connection {
+    type        = "ssh"
+    host        = var.host
+    user        = var.ssh_user
+    private_key = data.external.ssh_key.result.value
+  }
+
+  provisioner "file" {
+    content     = local.secret_stage_script
+    destination = "/tmp/k8s-secret-stage.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh prepare sudo-pass",
+    ]
+  }
+
+  provisioner "file" {
+    content     = data.external.sudo_password.result.value
+    destination = "${local.worker_secret_dir}/sudo-pass"
+  }
+
+  provisioner "file" {
+    content     = <<-SCRIPT
+      #!/usr/bin/env bash
+      set -euo pipefail
+      DIR=/etc/cni/net.d
+      if [ ! -f "$DIR/10-canal.conflist" ]; then
+        echo "canal の CNI 設定が無いので、flannel の設定は消さない" >&2
+        exit 0
+      fi
+      if [ ! -e "$DIR/10-flannel.conflist" ]; then
+        echo "flannel の CNI 設定は既に無い"
+        exit 0
+      fi
+      rm -f "$DIR/10-flannel.conflist"
+      echo "flannel の CNI 設定を削除した"
+    SCRIPT
+    destination = "/tmp/k8s-cni-conf-setup.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo -S env SECRET_STAGE_DIR=${local.worker_secret_dir} bash /tmp/k8s-secret-stage.sh run -- bash /tmp/k8s-cni-conf-setup.sh < ${local.worker_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s-cni-conf-setup.sh /tmp/k8s-secret-stage.sh; exit $rc",
+    ]
+  }
+}
