@@ -12,6 +12,7 @@ IaC の例外であり、ここに記録されていない手動 Secret を作�
 | `argocd/argocd-mcp-token` | mcp-for-argocd 用 ArgoCD API トークン | `argocd-mcp/README.md` の手順で発行・格納 | 恒久手動 (BWS 巻き戻り事故のため BWS 化しない) |
 | `kigawa-system-rook-ceph/forgejo-backup` | R2 S3 キー一式 (RESTIC_* / AWS_*) | Cloudflare R2 → API Tokens で発行し直接作成。手順は `rook/backup/README.md` | BWS 復旧後、BitwardenSecret 管理に移行 |
 | `*/bitwarden-sec` (全 45 ns 同一値) | BWS machine account トークン | Simone vault で machine account のトークンを再発行し全 ns に配布 | 恒久手動 (全自動化の起点となる root  credential のため) |
+| `kigawa-net-opencode/opencode-agent-credentials` | OpenCode エージェント用の kubeconfig (`kubeconfig` キー) と GitHub トークン (`gh-token` キー) | 復旧作業用に限り、`kubectl -n kigawa-net-opencode create secret generic opencode-agent-credentials --from-file=kubeconfig=<path> --from-literal=gh-token=<token>`。Deployment が `/home/kigawa/dev/.secrets` に読み取り専用マウントする | BWS 復旧後、BitwardenSecret(k8s.bitwarden.com/v1)管理に移す。kubeconfig は専用 ServiceAccount + 最小 RBAC に絞る |
 
 ## BWS 管理への一時上書き (2026-12 障害対応)
 
