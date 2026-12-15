@@ -71,15 +71,10 @@ module "nfs_server" {
       clients = "192.168.1.0/24"
       options = "rw,sync,no_subtree_check,no_root_squash"
     },
-    # baton の設定(baton.json / backends.json / schedules.json / history.json)と、
-    # リーダー選出の leader.lock・ルーティング記録(routing.json)。
+    # baton の設定(baton.json)。管理データ(backends/schedules 等)は MariaDB に置くが、
+    # baton.json と、初回起動時に DB へ取り込む既存ファイルのために export する。
     {
       path    = "/home/kigawa/.config/baton"
-      clients = "192.168.1.0/24"
-      options = "rw,sync,no_subtree_check,no_root_squash"
-    },
-    {
-      path    = "/home/kigawa/.local/state/baton"
       clients = "192.168.1.0/24"
       options = "rw,sync,no_subtree_check,no_root_squash"
     },
