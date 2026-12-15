@@ -40,8 +40,9 @@ module "docker_engine" {
 
 # opencode-backend pod が state(/home/kigawa/.local/...)と /home/kigawa/dev を
 # 共有するための NFS export。切替運用 (pod と main の同時起動は SQLite 破損の恐れ)。
-# baton 本体(k8s の Deployment baton、2 replicas)も、設定と状態を同じパスに
-# マウントして共有する。定期送信の二重実行は baton 側の leader 選出で防ぐ。
+# baton 本体(k8s の Deployment baton、2 replicas)は、baton.json と、初回起動時に
+# MariaDB へ取り込む既存ファイルのために ~/.config/baton を共有する
+# （backends/schedules などの管理データは MariaDB に置く）。
 module "nfs_server" {
   source = "../modules/nfs-server"
 
