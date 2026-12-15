@@ -44,7 +44,10 @@ resource "cloudflare_zone_setting" "tls_1_3" {
 
 # Cloudflare Web Analytics（RUM）。2024-10-16 から既存の site があるため、
 # 新規作成ではなく import して IaC 管理に取り込む。
-# auto_install が有効で、ブラウザからの HTML に beacon が自動で入る。
+# auto_install は無効化している: 有効だとブラウザからの全 HTML に beacon が自動で入り、
+# CSP を厳格にした管理 UI(kivra-dev 等)でブロックのコンソールエラーになる。Free プランは
+# 除外ルールを作れない(RUM ルール上限 0 件)ため、ホスト単位の除外はできない。
+# 計測自体も止まる。再度有効化する場合は、RUM を見ている利用者がいないか確認すること。
 import {
   to = cloudflare_web_analytics_site.kigawa_net
   id = "e9f30fd43ef4cc3d46050e34dad5c811/3c25d489b88c4cb4b9f149562d08efab"
@@ -53,7 +56,7 @@ import {
 resource "cloudflare_web_analytics_site" "kigawa_net" {
   account_id   = var.account_id
   zone_tag     = var.zone_id
-  auto_install = true
+  auto_install = false
 }
 
 # --- DNS records (hardware/dns/records.yaml から読む) ---

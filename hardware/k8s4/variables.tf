@@ -310,6 +310,12 @@ variable "ci_ssh_forward_targets" {
   default     = ["192.168.1.130", "192.168.1.150", "192.168.1.228", "192.168.1.121", "192.168.1.242"]
 }
 
+variable "ci_ssh_forward_control_planes" {
+  description = "CIランナーからSSH(tcp/22)のみ中継を許可するコントロールプレーンのIP(k8s1/k8s2)。worker モジュールが kubeadm join 用 token 取得 (data.external.join_info) で使う。10.0.0.0/24 側に戻りの経路が無い非対称経路のため、worker と同じ考え方で MASQUERADE も行う。egress IF は lan_interface とは限らないため、制御プレーン向けの規則には -o を付けない"
+  type        = list(string)
+  default     = ["10.0.0.103", "10.0.0.120"]
+}
+
 variable "lan_interface" {
   description = "k8s4の自宅LAN側NIC(192.168.1.120を持つインターフェース)"
   type        = string
