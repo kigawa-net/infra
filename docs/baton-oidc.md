@@ -3,6 +3,10 @@
 Baton v0.10.237 以降は、oauth2-proxy を挟まずに Keycloak の OIDC でログインできる。
 このメモは IaC（このリポジトリ）と main ホストの設定、切り替え手順をまとめる。
 
+**2026-12-15 移行完了**: 下の IaC と main ホスト設定を適用し、k8s の baton oauth2-proxy を
+socat の透過プロキシ（kigawa-net-k8s `opencode/baton-proxy-*.yaml`）に置き換えた。
+`https://baton.kigawa.net/` → Baton の `/auth/login` → Keycloak（`/auth/callback`）で動作確認済み。
+
 ## 構成
 
 ```
