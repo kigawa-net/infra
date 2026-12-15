@@ -1,0 +1,98 @@
+# baton.kigawa.net を oauth2-proxy から Baton 自身の OIDC ログインへ移行する
+
+Baton v0.10.237 以降は、oauth2-proxy を挟まずに Keycloak の OIDC でログインできる。
+このメモは IaC（このリポジトリ）と main ホストの設定、切り替え手順をまとめる。
+
+## 構成
+
+```
+ブラウザ → Cloudflare → ionos(HAProxy) → HAProxy Ingress → main ホストの Baton(8788)
+                                                             ├ /auth/login → Keycloak
+                                                             └ /auth/callback ← Keycloak
+```
+
+- 移行前: HAProxy Ingress → k8s の oauth2-proxy → main の Baton
+- 移行後: HAProxy Ingress → main の Baton（Baton が Keycloak と直接やり取り）
+
+## IaC（platform/opencode）
+
+- Keycloak クライアント `baton` は PUBLIC + PKCE のまま。`valid_redirect_uris` に
+  `${baton_origin}/auth/callback` を追加する。移行が終わるまで `/oauth2/callback` も残す
+- Baton 自身のログインでは `client_secret` を使わないため、セッションクッキーの署名鍵
+  `cookie_secret` が必要。`random_password` で生成し、BWS の
+  `baton-oidc-cookie-secret` に保存する
+- 出力 `baton_oidc_cookie_secret_bws_id` で BWS のシークレット ID を確認できる
+
+```bash
+./platform/run.sh opencode plan
+./platform/run.sh opencode apply
+```
+
+## main ホストの設定
+
+Baton は起動中なら、リポジトリの `baton` が実行中より新しくなった時点で
+1 分以内に `~/.local/bin/baton` へ配置して再起動する（v0.10.258 以降）。
+初回のセットアップだけ `install.sh` を実行する。
+
+```bash
+cd ~/dev/kigawa-net/baton
+./install.sh
+```
+
+2. BWS から cookie_secret を取得し、`~/.config/baton/baton.json` に追記する:
+
+```bash
+bws secret get "$(cd ~/dev/kigawa-net/infra && ./platform/run.sh opencode output -raw baton_oidc_cookie_secret_bws_id)" --output json | jq -r .value
+```
+
+```json
+{
+  "oidc": {
+    "issuer": "https://user.kigawa.net/realms/develop",
+    "client_id": "baton",
+    "cookie_secret": "（上の値）",
+    "redirect_url": "https://baton.kigawa.net/auth/callback",
+    "allowed_emails": ["account@kigawa.net"],
+    "secure_cookie": true
+  }
+}
+```
+
+3. 再起動する:
+
+```bash
+systemctl --user restart baton
+journalctl --user -u baton -n 50
+```
+
+## 切り替え
+
+1. k8s 側の `baton.kigawa.net` の経路から oauth2-proxy を外し、main ホストの 8788 へ
+   直接向ける（HAProxy Ingress の Ingress を変更する。経路の注意は
+   `docs/ingress-routing.md` を参照）
+2. 外部の経路で確認する（Cloudflare を通る `curl`）:
+
+```bash
+curl --resolve baton.kigawa.net:443:<Cloudflare の IP> -I https://baton.kigawa.net/
+# 302 /auth/login → Keycloak のログイン画面へ
+```
+
+3. ブラウザでログインし、`/auth/status` が `{"oidc":true,"loggedIn":true,...}` を返すこと、
+   会話の送信・停止ができることを確認する
+4. 問題なければ Keycloak クライアントから `/oauth2/callback` を外し、
+   oauth2-proxy のリソースを kigawa-net-k8s から削除する
+
+## ロールバック
+
+- `baton.json` から `oidc` を削除（または `null`）して `systemctl --user restart baton`
+- Ingress を oauth2-proxy 経由に戻す
+- Keycloak クライアントの `/auth/callback` は残しても害はない
+
+## 注意
+
+- パブリッククライアント + PKCE なので `client_secret` は不要。`cookie_secret` を
+  失うと既存セッションは無効になる（再ログインすればよい）
+- `allowed_emails` / `allowed_domains` が空だと、realm で認証できた全員が Baton に入れる。
+  現在の運用に合わせて `account@kigawa.net` を明示する
+- Baton のログアウトは Keycloak の `end_session_endpoint` も叩く。Baton のクッキーだけ
+  消したい場合は `/auth/logout?local=1`
