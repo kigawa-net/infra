@@ -118,6 +118,23 @@ resource "github_actions_secret" "velocity_pr_discovery_harbor_password" {
   value       = data.bitwarden-secrets_secret.harbor_pass.value
 }
 
+# OneServerMC/RpgCore の Build and Push (build.yml) が harbor.kigawa.net の
+# private プロジェクトへイメージを push できるよう、同じ Harbor CI ロボット
+# のクレデンシャルを HARBOR_USERNAME/HARBOR_PASSWORD として配布する。
+# RpgCore 側の secret は手動更新が止まっていた (2026-11-22) ため 401 に
+# なっていた。以後はこのモジュールの apply で同期される。
+resource "github_actions_secret" "rpgcore_harbor_username" {
+  repository  = "RpgCore"
+  secret_name = "HARBOR_USERNAME"
+  value       = data.bitwarden-secrets_secret.harbor_user.value
+}
+
+resource "github_actions_secret" "rpgcore_harbor_password" {
+  repository  = "RpgCore"
+  secret_name = "HARBOR_PASSWORD"
+  value       = data.bitwarden-secrets_secret.harbor_pass.value
+}
+
 # kigawa-net-k8s の PR CI dry-runジョブ(.github/workflows/ci.yml)を
 # arc-runner-set(クラスタ内の共有self-hosted runner、シークレットを外部化
 # しなくて済む代わりにキューが詰まりやすい)からubuntu-latest(GitHub Hosted)
