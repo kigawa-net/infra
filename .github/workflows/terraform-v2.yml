@@ -105,7 +105,9 @@ jobs:
             #  - 適用が人間専用のモジュール(PLATFORM_MANUAL_MODULES)。OpenBao の
             #    管理者 token を CI に渡さないため(#469 Phase 2 設計 §5)、
             #    CI は fmt / validate(terraform-validate.yml)だけを行う。
-            PLATFORM_MANUAL_MODULES=" openbao-config "
+            #    mcp-growi は R2 の state が空(実リソースは手動運用)で、CI の自動
+            #    apply が既存の Keycloak client / BWS 項目と衝突するため除外する。
+            PLATFORM_MANUAL_MODULES=" openbao-config mcp-growi "
             PLATFORM_MODULES=$(git diff --name-only $DIFF_SPEC -- platform/ \
               | grep -v "$EXCLUDE_PATTERN" \
               | grep '^platform/[^/]\+/' | cut -d'/' -f2 | sort -u \
@@ -442,24 +444,6 @@ jobs:
           BW_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
         run: ./${{ matrix.dir }}/run.sh ${{ matrix.module }} init -input=false
 
-      # mcp-growi の一度だけの state 移行(2026-12-17): 旧 bitwarden-labs/bitwarden-sm
-      # は registry から消えたため init に失敗する状態だった。設定は bitwarden/bitwarden-secrets
-      # に移行済み。state 側の provider / リソース型をここで書き換える。
-      # state に旧リソース型が無ければ(移行済み)何もしない。失敗したら Plan で止まる。
-      - name: Terraform state 移行 (bitwarden-sm → bitwarden-secrets)
-        if: matrix.dir == 'platform' && matrix.module == 'mcp-growi'
-        env:
-          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
-          BW_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
-        run: |
-          if ! ./platform/run.sh mcp-growi state list 2>/dev/null | grep -q 'bitwarden-sm_secret'; then
-            echo "state は移行済み。スキップ"
-            exit 0
-          fi
-          ./platform/run.sh mcp-growi state replace-provider -auto-approve \
-            bitwarden-labs/bitwarden-sm bitwarden/bitwarden-secrets
-          ./platform/run.sh mcp-growi state mv bitwarden-sm_secret.client_secret bitwarden-secrets_secret.client_secret
-          ./platform/run.sh mcp-growi state mv bitwarden-sm_secret.cookie_secret bitwarden-secrets_secret.cookie_secret
 
       - name: Terraform Plan
         env:

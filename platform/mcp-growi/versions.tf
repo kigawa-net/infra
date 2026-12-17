@@ -1,3 +1,12 @@
+# 注意(2026-12-17): このモジュールは CI が適用しない(terraform-v2.yml の
+# PLATFORM_MANUAL_MODULES)。R2 バックエンド(platform/mcp-growi/terraform.tfstate)の
+# state は空で、実リソース(Keycloak client "mcp-growi"、BWS 項目
+# mcp-growi-keycloak-{client-secret,cookie-secret})は手動運用のものが実在する。
+# 再開するときは人間が次を行ってから apply する:
+#   1. terraform init (R2 認証情報は platform/run.sh と同じ手順)
+#   2. import: keycloak_openid_client.mcp_growi(= "mcp-growi" の client UUID)、
+#      bitwarden-secrets_secret.client_secret / cookie_secret(= BWS 項目の ID)
+#   3. plan が destroy/create を含まないことを確認してから apply
 terraform {
   required_version = ">= 1.6"
 
