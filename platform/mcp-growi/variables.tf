@@ -21,3 +21,9 @@ variable "bws_project_id" {
   type        = string
   default     = null
 }
+
+variable "bws_organization_id" {
+  description = "Bitwarden Secrets Manager organization ID (same org used by the k8s cluster)"
+  type        = string
+  default     = null
+}

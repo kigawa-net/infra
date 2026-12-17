@@ -24,11 +24,17 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.0"
     }
-    bitwarden-sm = {
-      source  = "bitwarden-labs/bitwarden-sm"
-      version = "~> 0.3"
+    bitwarden-secrets = {
+      source  = "bitwarden/bitwarden-secrets"
+      version = "~> 1.0"
     }
   }
+}
+
+provider "bitwarden-secrets" {
+  api_url         = "https://api.bitwarden.com"
+  identity_url    = "https://identity.bitwarden.com"
+  organization_id = var.bws_organization_id
 }
 
 provider "keycloak" {
