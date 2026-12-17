@@ -21,6 +21,10 @@ ID_TOKEN_PATH = Path("/tmp/opencode/forgejo-id-token")
 
 
 def client_secret():
+    # pod など kubectl(prod) が使えない環境では、事前に置いた secret を使う。
+    # 取得方法: `step ca provisioner list`（ca.kigawa.net を信頼するだけで可）。
+    if SECRET_PATH.exists():
+        return SECRET_PATH.read_text().strip()
     raw = subprocess.run(
         ["kubectl", "--context", "prod", "-n", "platform-stepca", "get", "secret",
          "step-ca-secrets", "-o", "json"],
