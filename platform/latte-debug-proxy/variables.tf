@@ -17,7 +17,7 @@ variable "keycloak_admin_password" {
 }
 
 variable "bws_organization_id" {
-  description = "Bitwarden Secrets Manager organization ID (k8s の BitwardenSecret と共用)"
+  description = "Bitwarden Secrets Manager organization ID (k8s クラスタと同じ組織)"
   type        = string
   default     = "a2b57f3d-6e2b-4467-b499-b31e00bfd804"
 }

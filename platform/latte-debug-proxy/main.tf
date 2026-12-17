@@ -15,7 +15,7 @@ resource "keycloak_openid_client" "latte_debug_proxy" {
   web_origins         = [var.latte_origin]
 }
 
-# oauth2-proxy の Cookie 暗号化キー(32 文字)。k8s の BitwardenSecret から参照する。
+# oauth2-proxy の Cookie 暗号化キー(32 文字)。対応する k8s Secret は手動作成する(operator 廃止済み。kigawa-net-k8s docs/sm-operator-removal.md 参照)。
 resource "random_password" "cookie_secret" {
   length  = 32
   special = false
@@ -27,7 +27,7 @@ resource "bitwarden-secrets_secret" "cookie_secret" {
   project_id = var.bws_project_id
 }
 
-# Latte Debug UI へのリクエストに付与する共有シークレット(32 文字)。k8s の BitwardenSecret から参照する。
+# Latte Debug UI へのリクエストに付与する共有シークレット(32 文字)。対応する k8s Secret は手動作成する(operator 廃止済み。kigawa-net-k8s docs/sm-operator-removal.md 参照)。
 resource "random_password" "proxy_secret" {
   length  = 32
   special = false

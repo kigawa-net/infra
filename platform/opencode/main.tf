@@ -51,7 +51,7 @@ resource "bitwarden-secrets_secret" "baton_cookie_secret" {
   project_id = var.bws_project_id
 }
 
-# oauth2-proxy の Cookie 暗号化キー(32 文字)。k8s の BitwardenSecret(opencode/oauth2-proxy-bws.yaml)から参照する。
+# oauth2-proxy の Cookie 暗号化キー(32 文字)。対応する k8s Secret は手動作成する(operator 廃止済み。kigawa-net-k8s docs/sm-operator-removal.md 参照)。
 resource "random_password" "cookie_secret" {
   length  = 32
   special = false
