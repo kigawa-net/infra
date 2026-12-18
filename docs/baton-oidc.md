@@ -137,22 +137,30 @@ OpenCode 側の設定例（グローバル opencode.json の `mcp.servers.baton`
 }
 ```
 
-### Claude など DCR を使うクライアント向けの Keycloak 設定（手動）
+### Claude など DCR を使うクライアント向けの Trusted Hosts（スクリプト）
 
 Claude のカスタムコネクタは**動的クライアント登録（DCR）**でクライアントを作る。
 realm `develop` の匿名登録は既定の「Trusted Hosts」ポリシーがすべて拒否するため、
-管理コンソールで許可するホストを足す（Realm `develop` → Realm settings →
-Client registration → Anonymous client registration policies → Trusted Hosts）:
-
-- `user.kigawa.net` — 登録リクエストの宛先ホスト
-- `claude.ai` — Claude のコールバック URL
-- `localhost` と `127.0.0.1` — デスクトップ系クライアントのループバックコールバック
-- `*.kigawa.net` — 自前ホスト
+`platform/opencode/dcr-trusted-hosts.sh`（`user.kigawa.net` / `claude.ai` / `localhost` /
+`127.0.0.1` / `*.kigawa.net` を許可）で設定する。
+Keycloak provider v4 には client-registration-policy のリソースが無く、provider 5.x への
+引き上げは既存 state への影響が読めないため、Admin REST を直接叩くスクリプトにした。
+GET で現在の匿名ポリシーを取り、trusted-hosts の config だけ置き換えて PUT する
+（他の匿名ポリシーは壊さない。冪等で再実行可）。
 
 拒否されているときの Keycloak 側のエラーは
 `Policy 'Trusted Hosts' rejected request to client-registration service. Details: Host not trusted.`
 （403）。Claude 側には「アプリ設定の一部が受け付けられませんでした」という
 generic な拒否としてしか見えない。
+
+実行（BWS_ACCESS_TOKEN は run.sh と同じ環境）:
+
+```bash
+cd ~/dev/kigawa-net/infra
+export BWS_ACCESS_TOKEN=...
+./platform/opencode/dcr-trusted-hosts.sh
+```
+
 DCR で作られたクライアントに audience mapper は付かないため、Baton は
 v0.10.417 以降、`oidc.mcp_client_id` が無ければ realm 内クライアントの
 トークンを通す（issuer の署名検証と email 許可リストは常に有効）。
