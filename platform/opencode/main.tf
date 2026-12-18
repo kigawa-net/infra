@@ -38,6 +38,39 @@ resource "keycloak_openid_client" "baton" {
   web_origins = [var.baton_origin]
 }
 
+# baton.kigawa.net のリモートMCP（POST /mcp）用パブリッククライアント(PKCE)。
+# OpenCode など MCP クライアントが OAuth 認可コードフローでトークンを受け取り、
+# Authorization: Bearer で Baton に送る（v0.10.415）。コールバックはクライアント側の
+# ループバック (127.0.0.1:19516)。Baton は Bearer の JWT を realm の JWKS で検証し、
+# email の許可リスト（baton.json の oidc.allowed_emails）をブラウザログインと同じ基準で効かせる。
+resource "keycloak_openid_client" "baton_mcp" {
+  realm_id  = var.keycloak_realm
+  client_id = "baton-mcp"
+  name      = "Baton MCP (baton.kigawa.net)"
+  enabled   = true
+
+  access_type                  = "PUBLIC"
+  standard_flow_enabled        = true
+  direct_access_grants_enabled = false
+  pkce_code_challenge_method   = "S256"
+
+  valid_redirect_uris = ["http://127.0.0.1:19516/callback"]
+  web_origins         = ["http://127.0.0.1:19516"]
+}
+
+# Keycloak のアクセストークンは aud に自分の client を含まないことが多いため、
+# aud にブラウザ用クライアント「baton」を入れる。Baton 側の audience 検証
+# （oidc_verify_access_token → oidc.client_id in aud）を baton.json の変更なしで通す。
+# id_token は汚さない（MCP クライアント自身の audience 検証を単純に保つ）。
+resource "keycloak_openid_audience_protocol_mapper" "baton_mcp_audience" {
+  realm_id                 = var.keycloak_realm
+  client_id                = keycloak_openid_client.baton_mcp.id
+  name                     = "baton-audience"
+  included_client_audience = "baton"
+  add_to_id_token          = false
+  add_to_access_token      = true
+}
+
 # Baton 自身の OIDC ログインで使うセッションクッキーの署名鍵。
 # main ホストの ~/.config/baton/baton.json の oidc.cookie_secret に設定する。
 resource "random_password" "baton_cookie_secret" {

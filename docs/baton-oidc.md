@@ -100,3 +100,39 @@ curl --resolve baton.kigawa.net:443:<Cloudflare の IP> -I https://baton.kigawa.
   現在の運用に合わせて `account@kigawa.net` を明示する
 - Baton のログアウトは Keycloak の `end_session_endpoint` も叩く。Baton のクッキーだけ
   消したい場合は `/auth/logout?local=1`
+
+## リモートMCP の OAuth（v0.10.415）
+
+`https://baton.kigawa.net/mcp`（リモート MCP エンドポイント）は、静的トークンの代わりに
+Keycloak の OAuth 認可コードフロー（PKCE）で認証できる。
+
+- クライアント `baton-mcp`（PUBLIC + PKCE、コールバックはクライアント側の
+  `http://127.0.0.1:19516/callback`）。OpenCode なら `/mcps` からサインインする
+- アクセストークン（JWT）は Baton が realm の JWKS で署名検証し、`allowed_emails`
+  （`account@kigawa.net`）をブラウザログインと同じ基準で効かせる
+- Keycloak のアクセストークンは aud に自分の client を含まないことが多いため、
+  audience mapper で `baton` を aud に含める（`keycloak_openid_audience_protocol_mapper`）。
+  これで Baton 側の audience 検証が baton.json の変更なしで通る
+- さらに絞りたいときは baton.json の `oidc.mcp_client_id: "baton-mcp"` を設定する
+  （発行クライアントを azp / aud で確認する。省略時は `oidc.client_id` のトークンだけ通す）
+
+```bash
+./platform/run.sh opencode plan
+./platform/run.sh opencode apply
+```
+
+OpenCode 側の設定例（グローバル opencode.json の `mcp.servers.baton`）:
+
+```json
+{
+  "type": "remote",
+  "url": "https://baton.kigawa.net/mcp",
+  "oauth": {
+    "client_id": "baton-mcp",
+    "scope": "openid email profile",
+    "callback_port": 19516,
+    "redirect_uri": "http://127.0.0.1:19516/callback",
+    "auth_server_metadata_url": "https://user.kigawa.net/realms/develop/.well-known/openid-configuration"
+  }
+}
+```
