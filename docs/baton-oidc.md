@@ -136,3 +136,23 @@ OpenCode 側の設定例（グローバル opencode.json の `mcp.servers.baton`
   }
 }
 ```
+
+### Claude など DCR を使うクライアント向けの Keycloak 設定（手動）
+
+Claude のカスタムコネクタは**動的クライアント登録（DCR）**でクライアントを作る。
+realm `develop` の匿名登録は既定の「Trusted Hosts」ポリシーがすべて拒否するため、
+管理コンソールで許可するホストを足す（Realm `develop` → Realm settings →
+Client registration → Anonymous client registration policies → Trusted Hosts）:
+
+- `user.kigawa.net` — 登録リクエストの宛先ホスト
+- `claude.ai` — Claude のコールバック URL
+- `localhost` と `127.0.0.1` — デスクトップ系クライアントのループバックコールバック
+- `*.kigawa.net` — 自前ホスト
+
+拒否されているときの Keycloak 側のエラーは
+`Policy 'Trusted Hosts' rejected request to client-registration service. Details: Host not trusted.`
+（403）。Claude 側には「アプリ設定の一部が受け付けられませんでした」という
+generic な拒否としてしか見えない。
+DCR で作られたクライアントに audience mapper は付かないため、Baton は
+v0.10.417 以降、`oidc.mcp_client_id` が無ければ realm 内クライアントの
+トークンを通す（issuer の署名検証と email 許可リストは常に有効）。
