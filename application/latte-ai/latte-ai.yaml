@@ -20,9 +20,9 @@ spec:
         - name: latte-ai-registry
       containers:
         - name: latte-ai
-          # Gemini(LLM) + Fish Audio(TTS) 対応。STT は依存が重いので入れていない。
+          # Gemini(LLM) + Fish Audio(TTS) + OpenVINO STT(Intel Arc GPU) 対応。
           # yamllint disable-line rule:line-length
-          image: harbor.kigawa.net/latte-ai/latte-ai:feat-q-717820ed
+          image: harbor.kigawa.net/latte-ai/latte-ai:main-6ed6a88e
           imagePullPolicy: IfNotPresent
           command: ["uv", "run", "python", "-m", "latte_ai", "serve"]
           args:
@@ -35,9 +35,14 @@ spec:
             - --debug-ui-port
             - "8766"
             - --verbose
-          envFrom:
-            - configMapRef:
-                name: latte-ai
+            # Arc 向けの音声認識だけを --set で渡す。LLM・TTS はキーと既定値で選ばれる
+            # （GEMINI_API_KEY → gemini、FISH_API_KEY → fish-audio）。
+            - --set
+            - stt.provider=openvino-whisper
+            - --set
+            - stt.device=gpu
+            - --set
+            - stt.model=OpenVINO/whisper-small-int8-ov
           env:
             - name: LATTE_OPENAI_API_KEY
               valueFrom:
