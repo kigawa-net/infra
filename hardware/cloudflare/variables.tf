@@ -45,6 +45,8 @@ variable "r2_tokens" {
     terraform_state = { bucket = "infra" }
     # etcd の定期スナップショット用 (hardware/modules/etcd-backup)
     etcd_backup = { bucket = "etcd-backup" }
+    # Fortis KV の日次ダンプのオフサイトコピー用 (kigawa-net-k8s fortis/fortis-backup-cronjob)
+    fortis_backup = { bucket = "fortis-backup" }
   }
 }
 
