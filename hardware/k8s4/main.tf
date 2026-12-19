@@ -1326,3 +1326,17 @@ module "gre_overlay" {
     { name = "bao03", local = "10.250.0.11", remote = "10.250.0.31", address = "172.31.250.7/31" },
   ]
 }
+
+# unattended-upgrades → needrestart が containerd.service を再起動するのを防ぐ(2026-12-19)。
+# needrestart はコンテナ内プロセスを containerd.service に帰属させてしまい、
+# 自動更新のたびに `systemctl restart containerd` していた。k8s4 では 12-18 06:49:58 の
+# 再起動が Node Ready フラップ 06:50:06 と一致した。本当に必要な再起動はメンテナンス時に手動で行う。
+module "needrestart_exclude" {
+  source = "../modules/needrestart-exclude"
+
+  host            = var.server_ip
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+  units           = ["containerd.service"]
+}
