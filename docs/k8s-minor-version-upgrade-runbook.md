@@ -111,6 +111,39 @@ kubelet再起動のみ**で済ませるのが安全(全Pod瞬間的に再起動�
 `kubectl get deploy -n <rook-ns> -l app=rook-ceph-mon -o
 jsonpath='{...nodeSelector...}'`で事前に該当有無を確認すること。
 
+### worker で apt repo ファイルが無い場合
+
+2026-12-19、k8s-worker4 を 1.29.15 → 1.30.14 に上げた際、
+`/etc/apt/sources.list.d/kubernetes.list` が存在せず、代わりに
+`kubernetes.list.distUpgrade`（中身は v1.29 向け）が残っている状態だった。
+apt は `.distUpgrade` を読まないので、**repo ファイルを作り直してから
+`apt-get update` しないと候補が 1.30 を返さない**。
+
+```bash
+printf 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.30/deb/ /\n' \
+  | sudo tee /etc/apt/sources.list.d/kubernetes.list
+sudo apt-get update
+apt-cache policy kubelet   # Candidate が目的バージョンか確認
+```
+
+`apt-mark hold` が外れていることも確認する（worker では hold が無く、
+`unhold` がエラーになるだけで害はない）。
+
+### worker では `kubeadm upgrade plan` が使えない
+
+worker には `/etc/kubernetes/admin.conf` が無いため `kubeadm upgrade plan` は
+`couldn't create a Kubernetes client from file` で失敗する。**これは想定どおり**で、
+worker は `kubeadm upgrade node` を直接実行する。実行結果は
+`[upgrade] The configuration for this node was successfully updated!` で終わり、
+control plane と違って etcd バックアップは作られない（`kubeadm-backup-etcd-*` が 0 件）。
+
+### kubelet 再起動は worker の Pod を殺さない
+
+2026-12-19 の worker4 で、`systemctl restart kubelet` 前後で
+Running Pod が 71 件 → 71 件と変化なし、Node Ready は約 20 秒で復帰した。
+hostPath 固定が無いノードでも drain は不要と判断できる根拠になる
+（ただし control plane の static Pod は別。上記の Rook mon 固定も参照）。
+
 ## 完了後の作業
 
 - `kubectl get nodes -o wide` で全ノードが目的バージョン & `Ready`
