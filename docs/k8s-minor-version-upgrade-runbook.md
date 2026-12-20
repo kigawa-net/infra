@@ -144,6 +144,63 @@ Running Pod が 71 件 → 71 件と変化なし、Node Ready は約 20 秒で�
 hostPath 固定が無いノードでも drain は不要と判断できる根拠になる
 （ただし control plane の static Pod は別。上記の Rook mon 固定も参照）。
 
+### control-plane の版ずれで kubelet が全 Pod を起動できなくなる(1.31 実施時に発生)
+
+**1台目の control-plane だけを先に上げると発生する。** kubelet 1.31 の Service informer は
+Service を `spec.clusterIP` フィールドセレクタで list するが、**まだ 1.30 のままの apiserver は
+このセレクタを拒否する**(`only "metadata.name", "metadata.namespace"`)。
+
+その結果、**当該ノードの全 Pod が次のように起動できなくなる**:
+
+```
+CreateContainerConfigError: services have not yet been read at least once, cannot construct envvars
+```
+
+canal、kube-proxy、metallb speaker、csi-nfs、node-exporter など、**Service 環境変数を持つ
+コンポーネントすべて**が該当する。Node 自体は `Ready` のままなので、ノードの異常と見分けにくい。
+
+**回避策**: control-plane の 3 台を**途切れずに、その場で** `kubeadm upgrade node` して揃える。
+揃えば数秒〜数分で自解消する。worker だけを先に上げても同じ問題は起きない(worker に apiserver が無いため)。
+
+### worker の kubelet 再起動で containerd がハングし、Ceph が一時的に劣化する(1.31 実施時に発生)
+
+worker の `systemctl restart kubelet` 直後に、**同じノードの containerd が
+`/run/containerd/containerd.sock: connection refused` で応答しなくなる**ことがあった
+(kubelet は動いているが PLEG が全て失敗、ノードは NotReady)。
+
+このときノード上の Ceph OSD と mon が down し、**degraded が 48%、`pg inactive` まで**
+発生した(mon quorum が 2/3 に落ちることもある)。
+
+**対処**: `systemctl restart containerd` で復旧する(約 3 分で OSD と mon quorum が戻る)。
+復旧後、`ceph status` で `osds: N up` と quorum が揃うのを確認してから次のノードへ進む。
+**OSD が落ちたまま次のノードを上げない**こと。
+
+### kubeadm upgrade apply / upgrade node は `-y` が無いと止まる
+
+対話プロンプト `[y/N]` で `won't proceed; the user didn't answer` となり、何もされない。
+必ず `kubeadm upgrade apply -y <version>` と書く。
+
+### kubeadm upgrade node の直後は、kubelet の再起動が別途必要
+
+`kubeadm upgrade node` は kubelet 設定と manifest まで更新するが、**パッケージのインストールと
+`systemctl restart kubelet` は手動**。忘れると古い kubelet が動き続ける。
+
+### etcdctl は env が設定されていない(明示指定が必要)
+
+このクラスタの etcd static pod には `ETCDCTL_*` の env が無い。`kubectl exec etcd-<node> -- etcdctl ...`
+だけでは `error reading server preface: connection reset by peer` になる。次のように明示する:
+
+```
+kubectl -n kube-system exec -c etcd etcd-k8s1 -- etcdctl \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  endpoint health --cluster -w table
+```
+
+スナップショット取得も同様。保存先は hostPath の `/var/lib/etcd/` を指定するとホストに残る。
+
 ## 完了後の作業
 
 - `kubectl get nodes -o wide` で全ノードが目的バージョン & `Ready`
