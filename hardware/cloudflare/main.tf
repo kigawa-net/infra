@@ -44,10 +44,15 @@ resource "cloudflare_zone_setting" "tls_1_3" {
 
 # Cloudflare Web Analytics（RUM）。2024-10-16 から既存の site があるため、
 # 新規作成ではなく import して IaC 管理に取り込む。
-# auto_install は無効化している: 有効だとブラウザからの全 HTML に beacon が自動で入り、
-# CSP を厳格にした管理 UI(kivra-dev 等)でブロックのコンソールエラーになる。Free プランは
-# 除外ルールを作れない(RUM ルール上限 0 件)ため、ホスト単位の除外はできない。
-# 計測自体も止まる。再度有効化する場合は、RUM を見ている利用者がいないか確認すること。
+# auto_install は無効化しているが、**これだけでは beacon の自動注入は止まらない**
+# (2026-12-20 実測: auto_install=false のまま zone 全体の HTML に注入が続いていた)。
+# 注入を止めたのは site の RUM オフ = `PUT /accounts/{id}/rum/site_info/{site} {"enabled": false}`
+# (応答の ruleset.enabled=false)。この enabled は Terraform が管理しない属性なので plan は
+# No changes のまま。dashboard から有効化し直すと注入が復帰するので、再度有効化する場合は
+# RUM を見ている利用者がいないか確認すること。
+# 注入されると広告ブロッカー等で遮断され、「integrity の sha512 不一致(= 空レスポンスのハッシュ)」
+# というコンソールエラーが常に出る。admin-panel は HTML に no-transform を付けて注入自体も止めてある。
+# 除外ルールは Free プランで作れない(RUM ルール上限 0 件)ため、ホスト単位の除外はできない。
 import {
   to = cloudflare_web_analytics_site.kigawa_net
   id = "e9f30fd43ef4cc3d46050e34dad5c811/3c25d489b88c4cb4b9f149562d08efab"
