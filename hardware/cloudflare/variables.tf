@@ -16,6 +16,30 @@ variable "account_id" {
   default     = "e9f30fd43ef4cc3d46050e34dad5c811"
 }
 
+variable "bao_02_public_ip" {
+  description = "bao-02 の公開 IP。DNS-01 トークン (dns01_tokens.tf) の Client IP Filtering 用 (hardware/bao-02 の host と一致させる)"
+  type        = string
+  default     = "207.231.111.196"
+}
+
+variable "bao_03_public_ip" {
+  description = "bao-03 の公開 IP。DNS-01 トークン (dns01_tokens.tf) の Client IP Filtering 用 (hardware/bao-03 の host と一致させる)"
+  type        = string
+  default     = "143.203.220.195"
+}
+
+variable "bao_02_public_ipv6" {
+  description = "bao-02 の公開 IPv6。certbot が IPv6 で Cloudflare に出るため、トークンの IP 制限に v4 と併せて入れる (ip -6 addr の scope global)"
+  type        = string
+  default     = "2606:cc0:200:4d6::1"
+}
+
+variable "bao_03_public_ipv6" {
+  description = "bao-03 の公開 IPv6。bao_02_public_ipv6 と同じ理由で v4 と併せて入れる"
+  type        = string
+  default     = "2a0f:6280:15::1:16f"
+}
+
 variable "openbao_hostname" {
   description = "OpenBao の入口のホスト名。Access アプリの domain と、後の DNS CNAME に使う(#469 Phase 2)"
   type        = string
