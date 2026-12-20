@@ -7,8 +7,10 @@
 # 手作りトークンを段階的に置き換える (無停止のため、利用側の切替は別 PR)。
 #
 # 権限: kigawa.net ゾーンの DNS Write のみ (従来の手作りトークンと同等)。
-#   - bao 用は Client IP Filtering (公開 IP の /32) を付ける。トークンが漏れても
-#     他 IP からは使えない (openbao-node README「TLS」の方針)。
+#   - bao 用は Client IP Filtering を付ける。トークンが漏れても他 IP からは使えない
+#     (openbao-node README「TLS」の方針)。**IPv4 と IPv6 の両方**を入れる:
+#     certbot (python-cloudflare) は IPv6 で Cloudflare に出るため、v4 の /32 だけだと
+#     9109 (Cannot use the access token from location) で失敗する (2026-12-21 dry-run で確認)。
 #   - cert-manager 用は IP 制限なし (k8s の egress IP が変わりうるため)。
 #
 # 値は作成時にしか API から返らない。控えは state と、利用側の保存先
@@ -29,11 +31,11 @@ locals {
     g.id if g.name == "DNS Write" && contains(g.scopes, "com.cloudflare.api.account.zone")
   ])), null)
 
-  # ip = null なら IP 制限なし
+  # ips = [] なら IP 制限なし (cert_manager)。bao は v4 + v6 の両方 (上の「権限」参照)
   dns01_token_specs = {
-    bao_02       = { ip = "${var.bao_02_public_ip}/32" }
-    bao_03       = { ip = "${var.bao_03_public_ip}/32" }
-    cert_manager = { ip = null }
+    bao_02       = { ips = ["${var.bao_02_public_ip}/32", "${var.bao_02_public_ipv6}/128"] }
+    bao_03       = { ips = ["${var.bao_03_public_ip}/32", "${var.bao_03_public_ipv6}/128"] }
+    cert_manager = { ips = [] }
   }
 }
 
@@ -54,9 +56,9 @@ resource "cloudflare_account_token" "dns01" {
   }]
 
   # condition は v5 では block ではなくネストした属性 (request_ip のオブジェクト)
-  condition = each.value.ip != null ? {
+  condition = length(each.value.ips) > 0 ? {
     request_ip = {
-      in = [each.value.ip]
+      in = each.value.ips
     }
   } : null
 
