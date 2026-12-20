@@ -45,7 +45,7 @@ variable "sudo_password_bitwarden_id" {
 }
 
 variable "cloudflare_api_token_bitwarden_id" {
-  description = "certbot の DNS-01 に使う Cloudflare の API トークン(kigawa.net の Zone:DNS:Edit のみ、bao-03 の公開 IP に IP 制限)の bws の ID(bao-cloudflare-dns01-token)。openbao_node_enabled = true のとき必須"
+  description = "certbot の DNS-01 に使う Cloudflare の API トークンの bws の ID(bao-cloudflare-dns01-token)。**フォールバック用**: hardware/cloudflare の dns01_tokens (#700) が state にあればそちらが優先される。openbao_node_enabled = true のとき、state・bws のどちらも無いと apply できない"
   type        = string
   default     = "592c8dfd-1622-47cb-abb9-b4f00103c2a3"
 }
