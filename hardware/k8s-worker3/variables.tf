@@ -25,7 +25,7 @@ variable "sudo_password_bitwarden_id" {
 
 variable "k8s_version" {
   type    = string
-  default = "1.30"
+  default = "1.31"
 }
 
 variable "k8s_endpoint" {
