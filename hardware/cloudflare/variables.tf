@@ -16,6 +16,18 @@ variable "account_id" {
   default     = "e9f30fd43ef4cc3d46050e34dad5c811"
 }
 
+variable "bao_02_public_ip" {
+  description = "bao-02 の公開 IP。DNS-01 トークン (dns01_tokens.tf) の Client IP Filtering 用 (hardware/bao-02 の host と一致させる)"
+  type        = string
+  default     = "207.231.111.196"
+}
+
+variable "bao_03_public_ip" {
+  description = "bao-03 の公開 IP。DNS-01 トークン (dns01_tokens.tf) の Client IP Filtering 用 (hardware/bao-03 の host と一致させる)"
+  type        = string
+  default     = "143.203.220.195"
+}
+
 variable "openbao_hostname" {
   description = "OpenBao の入口のホスト名。Access アプリの domain と、後の DNS CNAME に使う(#469 Phase 2)"
   type        = string
