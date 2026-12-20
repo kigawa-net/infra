@@ -17,7 +17,10 @@ git-ssh.kigawa.net. IN A 10.0.0.63
 ca.kigawa.net. IN A 10.0.0.64
 latte-dev.kigawa.net. IN A 192.168.1.242
 *.kigawa.net. IN A 10.0.0.240
-kigawa.net. IN A 10.0.0.100
+# apex が Kubernetes API VIP(10.0.0.100)を指していて内部リゾルバから
+# kigawa.net への接続が connection refused になっていた(2026-12-20 発見)。
+# ワイルドカード(*.kigawa.net → 10.0.0.240 = web LB)と揃える。
+kigawa.net. IN A 10.0.0.240
 kizuna.kigawa.net. IN CNAME mc.kigawa.net.
 mc.kigawa.net. IN A 10.0.0.241
 ns.kigawa.net. IN A 10.0.0.103
