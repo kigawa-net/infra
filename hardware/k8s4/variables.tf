@@ -21,7 +21,7 @@ variable "k8s_endpoint" {
 variable "k8s_version" {
   description = "Kubernetes minor version (e.g. 1.30)"
   type        = string
-  default     = "1.31"
+  default     = "1.35"
 }
 
 variable "control_plane_host" {
