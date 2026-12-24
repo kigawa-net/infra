@@ -4,17 +4,13 @@ metadata:
   name: latte-ai
   namespace: latte
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-    nginx.ingress.kubernetes.io/ssl-redirect: "false"
-    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
-    nginx.ingress.kubernetes.io/proxy-buffers-number: "8"
-    nginx.ingress.kubernetes.io/proxy-busy-buffers-size: "32k"
+    # WS の長い会話を切らないため。HAProxy Ingress への移行で nginx 向けの
+    # buffer 系 annotation は外した（#426、2026-12-24 の方針1: prod クラスタへ移す）。
+    haproxy.org/timeout-server: 120s
 spec:
-  ingressClassName: nginx
-  tls:
-    - hosts:
-        - latte-dev.kigawa.net
-      secretName: latte-dev-tls
+  # prod の既存パターンに合わせる（host は HAProxy Ingress が選ぶ。TLS は
+  # Cloudflare エッジで終端され、Ingress は 80 だけ。certificate.yaml は削除）。
+  ingressClassName: haproxy
   rules:
     - host: latte-dev.kigawa.net
       http:
