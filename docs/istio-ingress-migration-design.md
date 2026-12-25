@@ -53,8 +53,14 @@ Istio 1.32.2 の Gateway API Gateway (istiod + Gateway/Envoy のみ、sidecar/am
   - selector: `gateway.networking.k8s.io/gateway-name: inuyama` + `app.kigawa.net/component: inuyama-gateway`
   - targetPort: `http`/`https` (HAProxy の 8080/8443) → `80`/`443` (Istio Gateway)
   - ionos haproxy (`mode tcp`) は変更しない (VIP 10.0.0.240:443 のまま)
-- ロールバック: selector を HAProxy に戻し targetPort を `http`/`https` に戻すだけ。
-  HAProxy Deployment/Pod は移行後も残す
+- HAProxy Ingress の撤去 (2026-12-25): 本番切替と検証後に `system/haproxy/haproxy-helm.yml` (ArgoCD Application `haproxy`) を削除し、
+  HAProxy の Deployment/Service(10.0.0.58)/ConfigMap/ServiceAccount/ClusterRole(Binding)/IngressClass を撤去した
+  (`system/wildcard-tls` の Certificate/Issuer は Istio Gateway が使うため `system/wildcard-tls/` に存置)。
+  Ingress リソース自体は route-sync の入力として残している
+- ロールバック: `k8s-system` の HAProxy 撤去コミットを revert して HAProxy を戻し、
+  `hardware/k8s4/main.tf` の `inuyama-gateway-services` の selector を HAProxy
+  (`app.kubernetes.io/instance: haproxy`, `app.kubernetes.io/name: kubernetes-ingress`) に、
+  targetPort を `http`/`https` に戻して apply する
 
 ## 検証(カナリア 10.0.0.246 vs 10.0.0.240)
 

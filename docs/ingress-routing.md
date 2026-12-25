@@ -11,7 +11,7 @@
 ```
 
 - ionos → 10.0.0.240 は、BGP(FRR)が決めた経路で届く(GRE・WireGuard 経由)。EasyTier のオーバーレイは、BGP のセッションを運ぶ。
-- `inuyama-ingress`(10.0.0.240)は Istio Gateway Pod(`system/inuyama-istio`、selector は Gateway リソース `system/inuyama`)を指す。旧 HAProxy Ingress Pod はロールバック用に残してある(`haproxy-kubernetes-ingress` 10.0.0.58 は同じ HAProxy Pod を指したまま)。
+- `inuyama-ingress`(10.0.0.240)は Istio Gateway Pod(`system/inuyama-istio`、selector は Gateway リソース `system/inuyama`)を指す。HAProxy Ingress は 2026-12-25 に撤去済み(k8s-system PR #91 と残リソース削除)。
 - 内部からの通信は、内部 DNS(Knot、`*.kigawa.net` → `10.0.0.240`)が、直接 10.0.0.240 に向ける(Cloudflare を通らない)。
 
 ## Host ベースの振り分け(Istio Gateway API)
@@ -22,8 +22,8 @@
 - Gateway: `system/inuyama`(GatewayClass `istio`)。istiod が Deployment/Service を自動生成する。
 - TLS 終端: `*.kigawa.net` は `system/wildcard-tls`、その他は専用 cert(cdn.onemc.world / shifutomo / fusha / user.pixelsia.net)。HTTP(80)→HTTPS(443) の 302 リダイレクトは TLS 設定のある 13 ホストで再現済み。
 - ルーティング: 各 application namespace の `HTTPRoute`。`istio-system/inuyama-route-sync` (k8s-system `istio/sync/reconcile.py`) が全 namespace の `Ingress` を正として HTTPRoute を 15 秒ごとに同期している(label `app.kigawa.net/managed-by: inuyama-sync`)。
-- 新しいホストは当面 `Ingress`(`ingressClassName: haproxy`)を追加すれば route-sync が HTTPRoute を生成する。ただし新しいドメインは Gateway の HTTPS listener/ReferenceGrant、TLS 設定のある Ingress の HTTP→HTTPS リダイレクトは静的 HTTPRoute (`istio/gateway/http-redirect-routes.yml`) の追加が必要。HAProxy を撤去した後は Ingress ではなく HTTPRoute を直接管理する。
-- ロールバック: `hardware/k8s4/main.tf` の `inuyama-gateway-services` の selector を HAProxy(`app.kubernetes.io/instance: haproxy`, `app.kubernetes.io/name: kubernetes-ingress`)に、targetPort を `http`/`https` に戻して apply する。
+- 新しいホストは `Ingress`(`ingressClassName: haproxy`)を追加すれば route-sync が HTTPRoute を生成する(Ingress は HAProxy 撤去後も route-sync の入力として使う)。ただし新しいドメインは Gateway の HTTPS listener/ReferenceGrant、TLS 設定のある Ingress の HTTP→HTTPS リダイレクトは静的 HTTPRoute (`istio/gateway/http-redirect-routes.yml`) の追加が必要。
+- ロールバック(HAProxy は撤去済み): k8s-system の HAProxy 撤去コミットを revert して HAProxy を再作成し、`hardware/k8s4/main.tf` の `inuyama-gateway-services` の selector を HAProxy(`app.kubernetes.io/instance: haproxy`, `app.kubernetes.io/name: kubernetes-ingress`)に、targetPort を `http`/`https` に戻して apply する。
 - ホスト追加の確認: `curl --resolve <名前>.kigawa.net:443:<Cloudflare の IP> https://<名前>.kigawa.net/`(下の「確認の落とし穴」を参照)
 
 **ionos の haproxy は触らない。** `mode tcp` は TLS を素通しするため、Host ヘッダーも見えない。Host や SNI で ionos から振り分ける必要は、ない。
