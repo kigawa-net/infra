@@ -107,7 +107,7 @@ maas <p> vlan update <fabric_id> <vid> dhcp_on=False
 ## 切り替えの後
 - `kigawa-net/infra#207` を更新する。docs(`maas-design.md`、`network.md`)を、実際の運用に合わせる。
 - スイッチの、`ip name-server` と `ip dns forwarding` は、そのまま(DHCP とは別の機能)。
-- `/32` のサブネットの散らかりの対処(Rack が報告する interface の除外)は、別に、検討する。
+- `/32` のサブネットの散らかり(Rack の `kube-ipvs0` に載った ClusterIP が、/32 サブネットとしてたまり、DHCP 設定の生成を遅くする)は、`maas-clusterip-subnets.md` に記録した。2026-12-25 に、DHCP を出す VLAN からは退避した。Rack が報告する interface の除外は、別に、検討する。
 
 ## 未確認(実機でしか、確認できないこと)
 - **PXE の実機の起動**(TFTP / HTTP のファイル取得、BIOS と UEFI の違い)。手元の検証は、`dhcpd.conf` の内容までで、実機のブートは、していない。`maas-agent`(ブートイメージのキャッシュ `httpproxy`)は、本番で、正常に動き出した(`/var/cache/maas/httpproxy` が作られた)が、イメージの配布は、未確認。
