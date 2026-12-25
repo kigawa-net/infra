@@ -21,8 +21,8 @@
 
 - Gateway: `system/inuyama`(GatewayClass `istio`)。istiod が Deployment/Service を自動生成する。
 - TLS 終端: `*.kigawa.net` は `system/wildcard-tls`、その他は専用 cert(cdn.onemc.world / shifutomo / fusha / user.pixelsia.net)。HTTP(80)→HTTPS(443) の 302 リダイレクトは TLS 設定のある 13 ホストで再現済み。
-- ルーティング: 各 application namespace の `HTTPRoute`。既存の Ingress から生成したものが `istio/routes/<namespace>/` にある(103 Ingress → 118 HTTPRoute)。
-- 新しいホストは `HTTPRoute` を追加する(既存の `Ingress` は HAProxy 用のロールバック手段として当面残っている。HAProxy を止めた後は Ingress ではなく HTTPRoute で管理する)。
+- ルーティング: 各 application namespace の `HTTPRoute`。`istio-system/inuyama-route-sync` (k8s-system `istio/sync/reconcile.py`) が全 namespace の `Ingress` を正として HTTPRoute を 15 秒ごとに同期している(label `app.kigawa.net/managed-by: inuyama-sync`)。
+- 新しいホストは当面 `Ingress`(`ingressClassName: haproxy`)を追加すれば route-sync が HTTPRoute を生成する。ただし新しいドメインは Gateway の HTTPS listener/ReferenceGrant、TLS 設定のある Ingress の HTTP→HTTPS リダイレクトは静的 HTTPRoute (`istio/gateway/http-redirect-routes.yml`) の追加が必要。HAProxy を撤去した後は Ingress ではなく HTTPRoute を直接管理する。
 - ロールバック: `hardware/k8s4/main.tf` の `inuyama-gateway-services` の selector を HAProxy(`app.kubernetes.io/instance: haproxy`, `app.kubernetes.io/name: kubernetes-ingress`)に、targetPort を `http`/`https` に戻して apply する。
 - ホスト追加の確認: `curl --resolve <名前>.kigawa.net:443:<Cloudflare の IP> https://<名前>.kigawa.net/`(下の「確認の落とし穴」を参照)
 
