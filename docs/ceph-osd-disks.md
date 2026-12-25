@@ -10,7 +10,7 @@ Rook のクラスタ (`kigawa-system-rook-ceph`) の RBD が慢性的に遅い (
 
 | OSD | ノード | デバイス | ディスク | 種別 | 状況 (2026-12-25) |
 | --- | --- | --- | --- | --- | --- |
-| osd.0 | worker1 (VM) | sdb (3.5 TiB) | QEMU HARDDISK | HDD 相当 | 遅い (156〜309 ms)。crush weight を半減 (3.52 → 1.76) 済み。primary-affinity 0 |
+| osd.0 | worker1 (VM) | sdb (3.5 TiB) | QEMU HARDDISK | HDD 相当 | 遅い (114〜309 ms)。crush weight を一時 1.76 に半減していたが、**容量のため 2026-12-25 19:12 UTC に 3.51559 に戻した** (「容量」の節)。primary-affinity 0 |
 | osd.2 | worker1 (VM) | sdc (900 GiB) | QEMU HARDDISK | SSD 相当 | 速い (3〜4 ms) |
 | osd.9 | worker1 (VM) | sdd (1.8 TiB) | QEMU HARDDISK | HDD 相当 | 遅い (266〜640 ms)。primary-affinity 0 |
 | osd.10 | worker1 (VM) | sde (1.86 TiB) | QEMU HARDDISK | HDD 相当 | 遅い (628〜668 ms)。ディスクの read await は一時 400 ms 超。primary-affinity 0 |
@@ -18,13 +18,13 @@ Rook のクラスタ (`kigawa-system-rook-ceph`) の RBD が慢性的に遅い (
 | osd.5 | worker3 | sda | WDC WD20EZRZ | HDD (CMR) | 83〜84 ms 程度。SMART 正常 (通算 31,014 時間) |
 | osd.12 | worker3 | sdb | TOSHIBA DT02ABA200 | HDD (CMR) | SMART 正常 (通算 31,382 時間) だが飽和気味 (587〜694 ms)。primary-affinity 0 |
 | osd.13 | worker3 | sdc | Samsung SSD 860 QVO 1TB | SSD (**QLC**) | 遅い op の警告あり (141〜194 ms)。**SSD tier の実体の 1 台** |
-| osd.14 | worker3 | sdd | Seagate ST2000DM005 (**SMR**) | HDD | 遅い (159〜335 ms)。weight を半減 (1.82 → 0.91) 済み。primary-affinity 0 |
+| osd.14 | worker3 | sdd | Seagate ST2000DM005 (**SMR**) | HDD | 遅い (159〜335 ms)。weight を一時 0.91 に半減していたが、**容量のため 2026-12-25 19:12 UTC に 1.81927 に戻した**。primary-affinity 0 |
 | osd.1 | worker5 | sdd | TOSHIBA MG03ACA200 | HDD (CMR, 7200 rpm) | 通算 49,033 時間。**write cache だけ無効になっていた** (ほかの disk は write back)。2026-12-25 18:10 UTC に `hdparm -W1` で有効化し、commit 待ちは 61 ms → 1〜5 ms になった |
 | osd.3 | worker5 | sdc | WDC WD40EZAX 4TB (**SMR**) | HDD | **crush weight が最大 (3.64)** でデータが一番乗っている (52〜117 ms) |
-| osd.11 | worker5 | sda | Crucial BX500 2TB | SSD (**DRAM-less**) | **2026-12-25 時点で最も遅い** (commit 1,679 ms)。Ceph が「DB device (BlueFS) の read が止まった」と報告。**SSD tier の実体の 1 台**。使用率 74.8% でクラスタ内で最も高い |
+| osd.11 | worker5 | sda | Crucial BX500 2TB | SSD (**DRAM-less**) | **2026-12-25 時点で最も遅い** (commit 1,679 ms)。Ceph が「DB device (BlueFS) の read が止まった」と報告。**SSD tier の実体の 1 台**。隔離前は使用率 74.8% でクラスタ内で最も高かった (HDD tier の data も乗っていたため)。隔離後は SSD tier だけを持つ |
 
 - worker5 の OS ディスク (Crucial MX500。OSD では無い) は `UDMA_CRC_Error_Count` が 886。SATA ケーブルか接続を疑う (再送で OS ディスクの IO が遅くなる)。
-- worker1 の `sdb` / `sdd` / `sde` は、同じ VM の `sdc` が 1 ms で応答するのに対し、起動以来の平均 await が 30〜55 ms、観測中も 52〜416 ms。バックエンドの datastore が `sdc` と違つていると考えられる。
+- worker1 の `sdb` / `sdd` / `sde` は、同じ VM の `sdc` が 1 ms で応答するのに対し、起動以来の平均 await が 30〜55 ms、観測中も 52〜416 ms。バックエンドの datastore が `sdc` と違っていると考えられる。
 - `osd.1` の write cache が無効になっていた原因は特定していない。電源断のあとに無効になるドライブがある。
 
 ## 遅さの構造
@@ -54,7 +54,37 @@ MariaDB operator の agent (`mariadb-operator`) の probe は **固定 3 秒** �
 
 **戻し方**: operator は CR から `enableCrushUpdates` を消しても rule を戻さない。旧 rule (pool 名と同じ名前) は残っているので `ceph osd pool set <pool> crush_rule <pool>` で手動で戻してから PR #94 を revert する。戻すと mapping が再び組み替わる。
 
-**残る問題**: SSD tier の 2 台が低価格 SSD (DRAM-less と QLC) であることは変わらない。fsync の下限は 60〜160 ms のまま。DB 用の tier として使うなら、enterprise SSD / NVMe を足すか、DB を Ceph の外 (node の local disk) に置くかの判断が要る。
+**残る問題**: SSD tier の 2 台が低価格 SSD (DRAM-less と QLC) であることは変わらない。fsync の下限は 60〜160 ms のまま。DB 用の tier として使うなら、enterprise SSD / NVMe を足すか、DB を Ceph の外 (node の local disk) に置くかの判断が要る。SSD tier の中身は 20 GiB (MAAS の PostgreSQL、`baton-cache-repl` の MariaDB、workspace 数件) しかなく、隔離後は SSD 2 台 (2.7 TiB) がほぼ空いたままになる。「容量」の節も参照。
+
+## 容量
+
+pool 別の実使用量 (raw、replica 込み。2026-12-25 19:15 UTC):
+
+| pool | 実使用量 | 主な中身 |
+| --- | --- | --- |
+| `ceph-rbd` | 8.85 TiB | `fonsole/mongo-data-mongo-0` が 4.0 TiB (論理) で 92%。ほかは数十 GiB 以下 |
+| `rook-cephfs-replicated` | 5.98 TiB | Nextcloud の共有 (約 2.6 TiB)、Harbor の registry (303 GiB) |
+| `ssd-rbd` | 0.04 TiB | SSD tier |
+| RGW (Prometheus の object store) | ごく小 | |
+
+HDD tier の実使用量は **14.8 TiB** (raw)。これを OSD に配分したときの各 OSD の使用率は、crush weight の合計で決まる。2026-12-25 19:09 UTC 時点 (osd.0 / osd.14 は半減、osd.4 は `out`、SSD は隔離済み) では、weight の合計が 15.0 に対して data が 14.8 TiB しかないため、**osd.2 / 9 / 10 / 5 / 12 / 3 が 99% に達する見込み**だった。実際に `PG_BACKFILL_FULL: 2 pgs backfill_toofull` (`Low space hindering backfill`) が出た。
+
+**対処** (19:12 UTC): `ceph osd crush reweight osd.0 3.51559` と `osd.14 1.81927` で weight を元に戻した。`backfill_toofull` は 7 分後に消えた。落ち着き先は次のとおり。
+
+| OSD | size | 落ち着き先の使用率 |
+| --- | --- | --- |
+| osd.0 / 2 / 3 / 5 / 9 / 10 / 12 / 14 | 0.9〜3.6 TiB | 80% |
+| osd.1 (weight が 1.5 と小さい) | 1.8 TiB | 66% |
+| osd.11 / osd.13 (SSD tier のみ) | 1.8 / 0.9 TiB | 1〜2% |
+| osd.4 | - | `out` のまま (交換まで) |
+
+80% は nearfull (85%) より低いが、余裕は 5% 程度。headroom を増やす選択肢:
+
+1. **osd.4 の disk を交換する** (推奨)。1.8 TiB 戻り、全体で 72% 程度になる。
+2. SSD 2 台にもう HDD tier の data を置く (PR #94 を戻す、または weight を絞って一部だけ)。2.7 TiB の容量が使えるが、SSD tier の遅延が戻る。
+3. data を減らす (`fonsole` の mongo 4.0 TiB、未 mount の PV 245 件 / 要求容量 4.2 TiB など)。削除は所有者の判断。
+
+**教訓: 遅い OSD の weight を下げて `out` にするときは、残りの OSD の落ち着き先の使用率を先に計算する。** `ceph osd df` の「今」だけ見ると (最大 74%) 余裕があるように見える。`/tmp/opencode/fx/capacity.py` 相当 (pool 別の `stored_raw` を crush weight で配分) で落ち着き先を出す。`CephOSDNearFull` (85%) の alert は実際に埋まり始めるまで出ない。
 
 ## Ceph 側の既存の設定 (2026-12-25)
 
@@ -69,19 +99,21 @@ MariaDB operator の agent (`mariadb-operator`) の probe は **固定 3 秒** �
 | `target_max_misplaced_ratio` (mgr) | 0.05 | |
 
 - **backfill は夜間窓だけ**で進める (15:00 UTC に resume、23:00 UTC に pause。日中は `nobackfill` flag)。実体は OpenCode の automation と `~/.local/bin/ceph-backfill-window.sh`。
-- 遅い OSD は crush weight を半減し (`osd.0` は 3.52 → 1.76、`osd.4` / `osd.14` は 1.82 → 0.91)、primary-affinity を 0 にしてある (`osd.0` / `osd.4` / `osd.9` / `osd.10` / `osd.12` / `osd.14`)。size 2 のため両方のレプリカが primary-affinity 0 の PG もあるが、Ceph はどちらかを primary にするだけで害は無い。
+- 遅い OSD の primary-affinity を 0 にしてある (`osd.0` / `osd.4` / `osd.9` / `osd.10` / `osd.12` / `osd.14`)。size 2 のため両方のレプリカが primary-affinity 0 の PG もあるが、Ceph はどちらかを primary にするだけで害は無い。
+- crush weight は `osd.0` / `osd.14` を一時半減していたが、容量のため元に戻した (`osd.4` は `out` のまま)。「容量」の節。`osd.1` は weight が 1.5 (size 1.8 TiB)。
 - scrub は上記の絞り込みのため、deep scrub の遅延 (50 PG 超) が常態化している。backfill が落ち着いたあとに `osd_max_scrubs` を 2、`osd_scrub_sleep` を 1 秒に緩める余地がある。
 - `HEALTH_WARN` は `BLUESTORE_SLOW_OP_ALERT` (osd.0 / 4 / 9 / 11 / 13 / 14) と scrub の遅延。
 
 ## 対応の状態と、残っている判断
 
-1. **osd.4 は交換する** (weight は戻さない)。`out` のまま backfill で約 1.2 TiB が移りきったら、pod とディスクを外す。
-2. SMR の `osd.3` / `osd.14` と、DRAM-less / QLC の `osd.11` / `osd.13` を OSD から外すか、冷間用の pool に移すか。特に `osd.11` は書き込みの尾を引っ張っている。
+1. **osd.4 は交換する**。`out` のまま backfill で約 1.2 TiB が移りきったら、pod とディスクを外す。交換するまで HDD OSD の落ち着き先は 80%。
+2. SMR の `osd.3` / `osd.14` と、DRAM-less / QLC の `osd.11` / `osd.13` を OSD から外すか。**容量が足りないので、今は外せない** (外すなら先に disk を足す)。`osd.11` / `osd.13` は隔離後は HDD tier の IO を受けなくなり、commit 待ちは 2〜9 ms に落ち着いた。
 3. worker5 の OS ディスクの SATA ケーブルを確認する。
 4. `osd.1` の write cache がまた無効になったら戻す: `cat /sys/block/sdd/queue/write_cache` が `write through` なら `hdparm -W1 /dev/sdd`。
 5. worker1 の `sdb` / `sdd` / `sde` を `sdc` と同じ datastore へ移す (Proxmox 側)。
 6. scrub の絞り込みを緩める (backfill 完了後)。
 7. SSD tier (`ssd-rbd`) に置く DB (MAAS の PostgreSQL、`baton-cache-repl` の MariaDB) を、低価格 SSD 2 台の上に置き続けるか。実測は「SSD tier の実体」の節。
+8. HDD tier の headroom をどう増やすか (`osd.4` の交換、SSD 2 台の再参加、data の削減)。「容量」の節。
 
 ## 調べ方
 
