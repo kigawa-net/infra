@@ -86,3 +86,28 @@ spec:
           annotations:
             summary: "Ceph クラスタ全体が 30 分以上 nearfull です ({{ $value | humanizePercentage }})"
             description: "`ceph df` で使用量を確認してください。全 OSD が詰まると new placement groups を作れず、データ追加が失敗します。"
+
+        # 2026-12-25 追加。OSD の書き込み確定 (commit) レイテンシ。
+        # HDD VM ディスクのクラスタでは常時 65-240ms (osd.4 worker3 sde が最遅) と高めなので、
+        # この閾値は「慢性値を超える明確な劣化」を拾う。RBD の fsync レイテンシは commit の
+        # 数倍になる (2026-12-25 実測: 慢性 437ms、osd reweight の backfill 中 1.6s)。
+        # 実測には `kubectl -n kigawa-net-opencode exec ... -- dd of=... conv=fsync` や
+        # `ceph osd perf` を使う。
+        - alert: CephOSDCommitLatencyHigh
+          expr: ceph_osd_commit_latency_ms > 300
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ceph OSD の commit レイテンシが 30 分以上 300ms 超です: {{ $labels.ceph_daemon }}"
+            description: "`ceph osd perf` で該当 OSD のレイテンシとノードのディスク遅延 (node_disk_write_time_seconds_total) を確認。バッキングストレージが遅い (SMR・他 VM との競合・劣化) 可能性が高い。暫定対応は `ceph osd crush reweight <osd> <小さい値>` でのデータ退避 (fsync レイテンシが 3.7 倍悪化するので夜間窓での実施推奨)、恒久対応はディスク交換/SSD 移設。"
+
+        # 個別 OSD ではなくクラスタ全体が遅くなっているとき。
+        - alert: CephCommitLatencyClusterHigh
+          expr: avg(ceph_osd_commit_latency_ms) > 200
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ceph の commit レイテンシがクラスタ平均で 30 分以上 200ms 超です"
+            description: "`ceph osd perf` と `ceph health detail` の slow ops を確認。バックフィル/スクラブ/リカバリの進行中なら IO 競合、そうでなければハイパーバイザーのストレージ劣化 (VM の仮想ディスク全般) を疑う。RBD の DB (MariaDB/PostgreSQL) の書き込みが著しく遅くなる。"
