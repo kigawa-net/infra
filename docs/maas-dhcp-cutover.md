@@ -10,6 +10,18 @@ kigawa-net/infra#207、[docs/maas-design.md](maas-design.md)(案 Q)。**この�
 - スイッチは `AT-x510-28GTX`(AlliedWare Plus 系)。**LAN の一般クライアントは、DHCP で配られる DNS として、スイッチ自身(`192.168.1.1`)を使う**(スイッチが `ip dns forwarding` で、各ノードの kresd(`192.168.1.103` / `.20` / `.120`)に中継。`docs/network.md`)。**MAAS が DHCP を担うときも、配る DNS は `192.168.1.1` にする**(kresd を直接配るのではなく、今と同じにする)。
 - MAAS には、`kube-ipvs0` などのアドレスが、`/32` のサブネットとして、216 個、登録されている(Rack が、全インターフェースを報告するため)。DHCP は、VLAN ごとに有効にするので、動作には影響しない。画面と DB が、散らかる。
 
+## 2026-12-25 時点の実際の構成(failover は有効)
+下の「切り替え」の案とは逆に、**k8s4 が primary、k8s2 が secondary** で動いている。VLAN は `fabric-9` の untagged(vid 0。MAAS の内部 id は 10)。
+
+- **有効化(2026-12-25 16:32 UTC)**: `maas <p> vlan update fabric-9 0 secondary_rack=spft66`(k8s4 = `syrhfq` が primary)。**LAN からの DISCOVER への応答は途切れなかった**(k8s1 から 16 秒ごとに確認)。両 Rack の `maas-dhcpd` がほぼ同時に再起動し、`recover` → `recover-done` → `normal` まで約 2 秒。
+- **前提(確認済み)**: 両 Rack の `maas-rack-firewall` が tcp 647 / 7911 を相互に許可、時刻同期、DHCP 設定の生成が 0.1〜0.3 秒(`/32` の退避の後。`maas-clusterip-subnets.md`)。**生成が遅い(Region 内部 API の 5 秒を超える)と、有効化の最中に両 Rack の設定が揃うまで DHCP が止まる**(14:45 UTC の試みで約 7 分停止。戻した)。
+- **生成される failover の設定**(MAAS 3.6): `split 255`(primary がほぼ全クライアントを担当。secondary は、クライアントが 3 秒以上待ったとき(`load balance max seconds 3`)と、primary が止まったときに応答する)、`mclt 3600`、`max-response-delay 60`、`max-unacked-updates 10`。
+- **リース時間**: 新規のリースは MCLT の **3600 秒**に切り詰められる(ISC の仕様。peer が binding update を ACK するまで)。クライアントは 30 分後に更新し、そのときに 86400 秒になる。監視(`kigawa01/k8s-system` の `lan-dhcp-probe`)の `lan_dhcp_probe_info{lease}` は `3600` が正しい。
+- **secondary だけを lease DB ごと再起動すると(primary は動いたまま)、primary は `partner-down` になり、secondary は MCLT の 1 時間、`recover-wait`(応答しない)になる**(ISC 4.4.3 の挙動。2026-12-25 17:01 UTC に確認)。その間も DHCP は primary が応答する。**secondary のみの再起動は、必要が無ければ避ける。**
+- **状態の見方**: `journalctl -u maas-dhcpd` に `Both servers normal` と出ていることが、速い確認。詳細は OMAPI: `omshell` で `key-algorithm HMAC-SHA256` → `key omapi_key <secret>`(secret は `/var/lib/maas/dhcpd.conf`)→ `server 127.0.0.1` / `port 7911` / `connect` → `new failover-state` → `set name = "failover-vlan-10"` → `open` → `show`。`local-state` / `partner-state` は番号(2 = `normal`、3 = `communications-interrupted`、4 = `partner-down`、6 = `recover`、254 = `recover-wait`)。
+- **lease DB に BOOTP の無期限リースがたまる**: magic cookie の無い(または option 53 の無い)DISCOVER は BOOTP として扱われ、`dynamic-bootp` の**無期限**のリースになる。監視の probe の初期版(2026-12-25 15:37〜15:41 UTC)で 31 個でき、pool 53 個の半分以上が埋まった。**消し方は、`dhcpd` を止めて、`dhcpd.leases` から該当する `lease` ブロックを除いて、起動し直す**(OMAPI の `remove` は lease には実装が無い)。2026-12-25 17:01 UTC に実施し、k8s2 の 10 月の古い lease DB(`failover-vlan-4`)も空にして受け直した。backup は各 Rack の `/var/backups/maas-dhcp/`。
+- **未確認**: 本番での片系停止の試験(孤立環境で同じ ISC 4.4.3 の挙動は確認済み。相手が止まると残りは `communications-interrupted` ですぐ応答、相手がいない再起動は約 20 秒で応答)。PXE の実機。
+
 ## スイッチの DHCP の設定の控え(2026-10-22 に取得。`show running-config dhcp` と `show ip dhcp pool`)
 - **プール `manage`**(`192.168.1.0/24`): `range 192.168.1.200 192.168.1.254`、`dns-server 192.168.1.1`、`default-router 192.168.1.1`、リース 1 日。追加のオプション(`next-server` など)は、無い。**静的な予約は、無い。**
 - **プール `ceph`**(`192.168.2.0/24`): `range 192.168.2.200 192.168.2.254`、`dns-server 192.168.1.1`。**MAAS の対象外**(Rack は `192.168.2.x` にアドレスを持たない)。**スイッチの DHCP のまま、残す。**
