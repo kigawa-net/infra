@@ -21,14 +21,19 @@ Istio 1.32.2 の Gateway API Gateway (istiod + Gateway/Envoy のみ、sidecar/am
     - 他 namespace の Secret 参照は `istio/gateway/referencegrants.yml`
     - TLS 設定がある Ingress (13 ホスト) の HTTP(80)→HTTPS(443) 302 リダイレクトは、
       port 80 の hostname 特化 listener + `RequestRedirect` HTTPRoute (`http-redirect-routes.yml`) で再現
-  - `istio/routes/<namespace>/*.yaml`: 既存 HAProxy Ingress (103 Ingress / 116 host) から生成した HTTPRoute
+  - `istio/sync/` (route-sync コントローラ): 全 namespace の `Ingress` を正として HTTPRoute を 15 秒ごとに同期する
+    Deployment (`istio-system/inuyama-route-sync`)。移行時に生成した静的 `istio/routes/` は削除し、このコントローラが管理する
+    - 管理対象は label `app.kigawa.net/managed-by: inuyama-sync` の HTTPRoute (`system` namespace は静的 redirect 用のため対象外)
     - 各 HTTPRoute は該当 HTTPS listener と (リダイレクト対象外なら) `http` listener に `sectionName` で明示的に紐づける
-    - 重複 host+path は HAProxy で実際に応答している方を採用
+    - 重複 host+path は HAProxy で実際に応答している方を採用 (`reconcile.py` の固定マップ)
       - `fomage-stg.kigawa.net` → `kigawa-net-fomage-stg/fomage-svc` (旧 `kigawa-net-fonsole` は未採用)
       - `keruta-dev.kigawa.net` → `keruta-dev-admin-svc` (`ktcl-front` は Endpoints なし)
       - `codingcraft-dev.kigawa.net` → 同一 backend (`frontend:80`) をマージ
-    - backend `Service` が存在しない stale Ingress `default/codingcraft-prod-backend-ingress` は除外
-      (HAProxy も 404 を返していた)
+    - backend `Service` が存在しない stale Ingress `default/codingcraft-prod-backend-ingress` は skip (HAProxy も 404 を返していた)
+    - ExternalName の `proxmox-service` は backend を `proxmox-external` (selector なし Service + 手動 EndpointSlice) に差し替え
+    - 移行手順: shadow モードで desired 118 件が静的 HTTPRoute と spec 完全一致を確認 → ArgoCD の prune を一時停止 →
+      静的 routes 削除 + `SYNC_MODE=active` → コントローラが所有権を引き継ぎ (label `inuyama-sync`、ArgoCD の tracking annotation 除去) → prune を戻す
+    - 新規ホストは当面 Ingress を追加すれば自動で HTTPRoute が作られる (新しいドメインや TLS リダイレクト対象ホストは Gateway/静的 redirect の追加が必要)
   - `istio/gateway/proxmox-external.yml`: `proxmox-service` は ExternalName のため Istio Gateway で cluster が
     作られない。selector なし Service + 手動 EndpointSlice (192.168.1.40:8006) を `system-proxmox` に用意して参照
   - `istio/gateway/destinationrules.yml`:
