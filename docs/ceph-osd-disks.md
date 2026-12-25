@@ -84,7 +84,7 @@ HDD tier の実使用量は **14.8 TiB** (raw)。これを OSD に配分した�
 2. SSD 2 台にもう HDD tier の data を置く (PR #94 を戻す、または weight を絞って一部だけ)。2.7 TiB の容量が使えるが、SSD tier の遅延が戻る。
 3. data を減らす (`fonsole` の mongo 4.0 TiB、未 mount の PV 245 件 / 要求容量 4.2 TiB など)。削除は所有者の判断。
 
-**教訓: 遅い OSD の weight を下げて `out` にするときは、残りの OSD の落ち着き先の使用率を先に計算する。** `ceph osd df` の「今」だけ見ると (最大 74%) 余裕があるように見える。`/tmp/opencode/fx/capacity.py` 相当 (pool 別の `stored_raw` を crush weight で配分) で落ち着き先を出す。`CephOSDNearFull` (85%) の alert は実際に埋まり始めるまで出ない。
+**教訓: 遅い OSD の weight を下げて `out` にするときは、残りの OSD の落ち着き先の使用率を先に計算する。** `ceph osd df` の「今」だけ見ると (最大 74%) 余裕があるように見える。`ceph df detail --format json` の pool 別の `stored_raw` を、`ceph osd df --format json` の crush weight (`reweight` が 0 の OSD を除く) で配分すると落ち着き先が出る。`CephOSDNearFull` (85%) の alert は実際に埋まり始めるまで出ない。
 
 ## Ceph 側の既存の設定 (2026-12-25)
 
