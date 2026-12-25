@@ -29,7 +29,7 @@ Istio 1.32.2 の Gateway API Gateway (istiod + Gateway/Envoy のみ、sidecar/am
       - `fomage-stg.kigawa.net` → `kigawa-net-fomage-stg/fomage-svc` (旧 `kigawa-net-fonsole` は未採用)
       - `keruta-dev.kigawa.net` → `keruta-dev-admin-svc` (`ktcl-front` は Endpoints なし)
       - `codingcraft-dev.kigawa.net` → 同一 backend (`frontend:80`) をマージ
-    - backend `Service` が存在しない stale Ingress `default/codingcraft-prod-backend-ingress` は skip (HAProxy も 404 を返していた)
+    - backend `Service` が存在しない stale Ingress `default/codingcraft-prod-backend-ingress` は skip (HAProxy も 404 を返していた)。所有リポジトリが無いことを確認し 2026-12-25 に削除済み
     - ExternalName の `proxmox-service` は backend を `proxmox-external` (selector なし Service + 手動 EndpointSlice) に差し替え
     - 移行手順: shadow モードで desired 118 件が静的 HTTPRoute と spec 完全一致を確認 → ArgoCD の prune を一時停止 →
       静的 routes 削除 + `SYNC_MODE=active` → コントローラが所有権を引き継ぎ (label `inuyama-sync`、ArgoCD の tracking annotation 除去) → prune を戻す
