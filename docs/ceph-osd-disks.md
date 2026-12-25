@@ -50,11 +50,15 @@ MariaDB operator の agent (`mariadb-operator`) の probe は **固定 3 秒** �
 
 **対処** (k8s-system PR #94、2026-12-25 18:40 UTC に merge): Rook の CR (`rook/ceph-rbd.yml`、`rook/cephfs.yml`、`rook/ceph-object-store.yml`) に `deviceClass` と `enableCrushUpdates: true` を指定した。HDD tier は `hdd`、CephFS の metadata pool は `ssd`。Rook v1.19.12 の `updatePoolCrushRule` が `<pool>_host_hdd` の crush rule (`take default class hdd`) を作り、SSD OSD を含む PG の data は夜間の backfill で HDD に移る。`ceph osd pool set crush_rule` で手動で変えても、operator の reconcile で戻るので CR で指定する。
 
-**教訓: crush rule を class 付きに変えると、mapping がほぼ全部組み替わる。** 旧 rule は `take default` (bucket id -1)、新 rule は `take default~hdd` (bucket id -2) で、CRUSH の hash の入力が変わるため。SSD OSD を含む PG (約 1 TiB) だけが動くと見込んでいたが、実際は `ceph-rbd` が 128 中 122 PG (4.12 TiB)、CephFS の data pool が 256 中 237 PG (2.69 TiB) の acting set が変わり、**移す data は 6.81 TiB** (misplaced 20.3% → 60.7%) になった。夜間窓の 25〜49 MiB/s では 6 晚以上かかる。class を切り替える前に `ceph osd crush rule dump` で `take` の item (bucket id) が同じかを確認し、変わるなら全 PG の組み替えを見込む。
+**教訓: crush rule を class 付きに変えると、mapping がほぼ全部組み替わる。** 旧 rule は `take default` (bucket id -1)、新 rule は `take default~hdd` (bucket id -2) で、CRUSH の hash の入力が変わるため。SSD OSD を含む PG (約 1 TiB) だけが動くと見込んでいたが、実際は `ceph-rbd` が 128 中 122 PG (4.12 TiB)、CephFS の data pool が 256 中 237 PG (2.69 TiB) の acting set が変わり、**移す data は 6.81 TiB** (misplaced 20.3% → 60.7%) になった。実測の転送速度は 20:09〜21:42 UTC で約 30 MiB/s (残り 6.61 → 6.36 TiB) で、8 時間の夜間窓 (15:00〜23:00 UTC) なら 1 晩に約 0.84 TiB。完了は 2027-01-02〜03 の夜の見込み。class を切り替える前に `ceph osd crush rule dump` で `take` の item (bucket id) が同じかを確認し、変わるなら全 PG の組み替えを見込む。
 
 **戻し方**: operator は CR から `enableCrushUpdates` を消しても rule を戻さない。旧 rule (pool 名と同じ名前) は残っているので `ceph osd pool set <pool> crush_rule <pool>` で手動で戻してから PR #94 を revert する。戻すと mapping が再び組み替わる。
 
 **残る問題**: SSD tier の 2 台が低価格 SSD (DRAM-less と QLC) であることは変わらない。fsync の下限は 60〜160 ms のまま。DB 用の tier として使うなら、enterprise SSD / NVMe を足すか、DB を Ceph の外 (node の local disk) に置くかの判断が要る。SSD tier の中身は 20 GiB (MAAS の PostgreSQL、`baton-cache-repl` の MariaDB、workspace 数件) しかなく、隔離後は SSD 2 台 (2.7 TiB) がほぼ空いたままになる。「容量」の節も参照。
+
+**SSD tier の通常時の最大の書き手は MAAS の PostgreSQL** (`kigawa-net-maas/pgdata-maas-postgres-0`)。2026-12-25 に node の `/proc/diskstats` で RBD の device ごとに調べたところ、backfill を止めている日中 (11:30〜13:30 UTC の 2 時間平均) から、この volume だけが 31.6 write/秒 (1 write あたり平均 244 ms) で張り付き、device は 99% busy だった。量はごく少量 (数十 kB/秒) だが、commit ごとの同期書き込みが途切れない。MAAS 3.7 は region の pod の中で Temporal を動かし、PostgreSQL を Persistence に使う。`maas-postgres` は 37.8 commit/秒を出していた。Temporal の workflow は 2026-12-22 から 1 日 6,000〜9,000 件起きていて (大半が `configure-*` の失敗と timeout)、その掃除と task queue の更新が commit を作っている。同じ時間帯のほかの volume は、`baton-cache-repl` の MariaDB が 0.3 write/秒・57〜63 ms、`forgejo-postgres` が 1.3 write/秒・16 ms。夜間 (backfill 中) はどの volume も 2〜5 倍遅い。
+
+つまり SSD tier の遅延は、ディスク (osd.11 / osd.13) が遅いことに加えて、MAAS が sync write を掛け続けていることでほかの DB も列に並ぶ構造になっている。DB 用の tier をどうするかは、この 2 つを分けて考える。
 
 ## 容量
 
@@ -147,4 +151,14 @@ kubectl get cephblockpool,cephfilesystem,cephobjectstore -n kigawa-system-rook-c
 
 # volume の fsync の待ち時間 (DB の pod で。4KB の一時ファイルを作ってすぐ消す)
 kubectl exec -n <ns> <pod> -- sh -c 'f=<data-dir>/.fsync-test.tmp; for n in 1 2 3 4 5; do s=$(date +%s%N); dd if=/dev/zero of=$f bs=4096 count=1 conv=fsync 2>/dev/null; e=$(date +%s%N); echo "$(( (e - s) / 1000000 ))ms"; done; rm -f $f'
+
+# どの volume が IO を出しているか (node で。sudo が要る)
+#   RBD は /dev/rbdN。中身は sysfs で確定し、/proc/mounts の path に PV 名が出る
+for d in /sys/bus/rbd/devices/*; do echo "rbd$d $(cat "$d/pool")/$(cat "$d/name")"; done
+grep -E '^/dev/rbd[0-9]+ ' /proc/mounts | awk '{print $1, $2}'        # .../volumes/kubernetes.io~csi/<PV 名>/mount
+#   待ち時間は /proc/diskstats を 20〜30 秒隔てて 2 回読む。rbd の場合は time_writing / writes が
+#   1 要求の平均待ち時間 (ms)、io_ticks の経過時間に対する割合が busy。weighted は rbd では使えない。
+#   device 名は辞書順 (rbd10 が rbd2 の前) なので、2 回分を較べるときは sort する
+#   時系列は Prometheus の rate(node_disk_write_time_seconds_total[2h]) / rate(node_disk_writes_completed_total[2h])
+#   (node_exporter は node ラベルで選ぶ。instance ではない)
 ```
