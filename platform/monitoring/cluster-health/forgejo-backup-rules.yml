@@ -80,3 +80,19 @@ spec:
           annotations:
             summary: "Forgejo のバックアップのジョブが失敗しています: {{ $labels.job_name }}"
             description: "ジョブ {{ $labels.job_name }} が失敗したまま、その後の成功がありません。`kubectl -n kigawa-system-rook-ceph logs job/{{ $labels.job_name }}` を確認してください(RBD スナップショット、rbd export の空き、restic の R2 接続、Ceph の health など)。後続のバックアップが成功すれば、このアラートは自動で解消します。"
+
+        # 復元試験(forgejo-backup-verify、毎月 1 日 05:00)が 40 日以上成功していない。
+        # バックアップそのものは ForgejoBackupStale が見るが、復元できることの検証は
+        # この CronJob だけなので、止まったままでも気づけない。月次なので猶予は 40 日。
+        # 2026-12-07 の手動実行が最後の成功で、初回の定時実行は 2027-01-01 05:00。
+        - alert: ForgejoBackupVerifyStale
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup-verify"} > 40 * 24 * 3600)
+            and on(namespace, cronjob)
+            (kube_cronjob_spec_suspend{namespace="kigawa-system-rook-ceph", cronjob="forgejo-backup-verify"} == 0)
+          for: 6h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Forgejo バックアップの復元試験(forgejo-backup-verify)が 40 日以上成功していません"
+            description: "forgejo-backup-verify の最後の成功から 40 日以上経っています。毎月 1 日 05:00 の定時実行が失敗・停止していないか `kubectl -n kigawa-system-rook-ceph get cronjob forgejo-backup-verify -o yaml` と直近の Job のログで確認してください。手動再実行は `kubectl -n kigawa-system-rook-ceph create job --from=cronjob/forgejo-backup-verify forgejo-backup-verify-manual-$(date -u +%Y%m%d-%H%M)` です。"
