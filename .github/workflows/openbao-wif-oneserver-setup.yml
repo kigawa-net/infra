@@ -1,0 +1,190 @@
+name: OpenBao WIF setup (OneServerMC/infra)
+
+# OneServerMC/infra#227 の WIF 取得（GitHub OIDC → OpenBao → secret/oneserver/bws）に
+# 必要な OpenBao 側の設定を、このリポジトリの CI から WIF で行う一時的な移行用 workflow。
+#
+#   - auth/github-oidc (jwt, GitHub issuer) + role oneserver-infra
+#     (bound_claims: aud=openbao, repository=OneServerMC/infra)
+#   - policy oneserver-bws-read (secret/data/oneserver/bws の read のみ)
+#   - secret/oneserver/bws に、このリポジトリの BWS_ACCESS_TOKEN を access_token として保存
+#     （有効な machine account token。expire は GitHub secret のものと同じ）
+#
+# 前提:
+#   - main ブランチで実行する（terraform Role の bound_claims が ref=refs/heads/main）。
+#   - `terraform` Role は本来 ci-* / jwt-github しか触れないため、このセットアップの間だけ
+#     terraform policy に必要な経路を足し、終了時（trap）に元の内容へ戻す。
+#   - Cloudflare Access の Service Token（CF_ACCESS_CLIENT_ID/SECRET）と、外側の経路は
+#     openbao-exposure-check.yml と同じ（DoH で edge IP を引いて --resolve）。
+#
+# 設定が済んだらこの workflow は消してよい（再実行しても冪等）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      - name: OpenBao に WIF でログインして設定を入れる
+        env:
+          BWS_TOKEN_VALUE: ${{ secrets.BWS_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          API="https://bao.kigawa.net"
+          OUT=$(mktemp)
+          BODY=$(mktemp)
+          VAULT_TOKEN=""
+
+          edge_ip=$(curl -sS -m 10 --resolve cloudflare-dns.com:443:1.1.1.1 \
+            "https://cloudflare-dns.com/dns-query?name=bao.kigawa.net&type=A" \
+            -H "accept: application/dns-json" \
+            | jq -r '[.Answer[]? | select(.type == 1) | .data][0] // empty')
+          if [ -z "$edge_ip" ]; then echo "::error::bao.kigawa.net の edge IP を取れない"; exit 1; fi
+          RESOLVE="bao.kigawa.net:443:${edge_ip}"
+          echo "edge: $edge_ip"
+
+          req() { # req <METHOD> <PATH> [body-file] -> HTTP code (応答 body は $OUT)
+            local method=$1 path=$2 body=${3:-} code=""
+            local args=(-sS -m 20 --resolve "$RESOLVE" -o "$OUT" -w '%{http_code}' -X "$method"
+              -H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}"
+              -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}"
+              -H "Content-Type: application/json")
+            if [ -n "${VAULT_TOKEN:-}" ]; then args+=(-H "X-Vault-Token: ${VAULT_TOKEN}"); fi
+            if [ -n "$body" ]; then args+=(--data-binary "@${body}"); fi
+            code=$(curl "${args[@]}" "${API}/v1/${path}" 2>/dev/null || true)
+            echo "${code:-000}"
+          }
+
+          want() { # want <got> <expected...>
+            local got=$1; shift
+            for ok in "$@"; do [ "$got" = "$ok" ] && return 0; done
+            echo "::error::unexpected HTTP ${got}"
+            head -c 300 "$OUT" || true
+            echo
+            return 1
+          }
+
+          # 1. GitHub OIDC -> OpenBao terraform Role（WIF）
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::OIDC request token/URL が無い（permissions: id-token: write を確認）"
+            exit 1
+          fi
+          oidc=$(curl -sSf -m 15 -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=bao.kigawa.net" | jq -r '.value')
+          echo "::add-mask::${oidc}"
+          jq -n --arg role terraform --arg jwt "$oidc" '{role:$role, jwt:$jwt}' > "$BODY"
+          unset oidc
+          code=$(req POST auth/jwt-github/login "$BODY")
+          want "$code" 200
+          VAULT_TOKEN=$(jq -r '.auth.client_token' "$OUT")
+          echo "::add-mask::${VAULT_TOKEN}"
+          echo "ok: terraform Role で login した"
+
+          # 2. terraform policy の元の内容を保存し、セットアップ用の経路を一時追加
+          code=$(req GET sys/policies/acl/terraform)
+          want "$code" 200
+          orig_policy=$(jq -r '.data.policy' "$OUT")
+          restore_policy() {
+            if [ -n "${orig_policy:-}" ]; then
+              jq -n --arg policy "$orig_policy" '{policy:$policy}' > "$BODY"
+              local c
+              c=$(req PUT sys/policies/acl/terraform "$BODY")
+              if [ "$c" = "204" ] || [ "$c" = "200" ]; then
+                echo "ok: terraform policy を元に戻した"
+              else
+                echo "::warning::terraform policy の復元に失敗（HTTP ${c}）。手で戻すこと"
+              fi
+              orig_policy=""
+            fi
+          }
+          trap restore_policy EXIT
+
+          extra='
+          # --- 一時: OneServerMC/infra の WIF セットアップ用（workflow 終了時に戻す） ---
+          path "sys/auth/github-oidc" { capabilities = ["create", "read", "update", "delete", "sudo"] }
+          path "sys/mounts/*" { capabilities = ["read"] }
+          path "auth/github-oidc/*" { capabilities = ["create", "read", "update", "delete", "list"] }
+          path "sys/policies/acl/oneserver-bws-read" { capabilities = ["create", "read", "update", "delete"] }
+          path "secret/data/oneserver/bws" { capabilities = ["create", "read", "update"] }
+          path "secret/metadata/oneserver/bws" { capabilities = ["read"] }
+          '
+          jq -n --arg policy "${orig_policy}${extra}" '{policy:$policy}' > "$BODY"
+          code=$(req PUT sys/policies/acl/terraform "$BODY")
+          want "$code" 200 204
+          echo "ok: terraform policy に一時的な経路を追加した"
+
+          # 3. secret/ が KV v2 であることを確認
+          code=$(req GET sys/mounts/secret)
+          want "$code" 200
+          jq -e '.data.type == "kv" and .data.options.version == "2"' "$OUT" >/dev/null \
+            || { echo "::error::secret/ が KV v2 ではない"; head -c 300 "$OUT"; exit 1; }
+          echo "ok: secret/ は KV v2"
+
+          # 4. auth/github-oidc (jwt) を有効化（既に有効なら触らない）
+          jq -n '{type:"jwt", description:"GitHub Actions OIDC (#227 OneServerMC/infra)"}' > "$BODY"
+          code=$(req POST sys/auth/github-oidc "$BODY")
+          if [ "$code" = "204" ] || [ "$code" = "200" ]; then
+            echo "ok: auth/github-oidc を有効化した"
+          elif [ "$code" = "400" ] && grep -q "already in use" "$OUT"; then
+            echo "ok: auth/github-oidc は既に有効"
+          else
+            want "$code" 204 200
+          fi
+
+          # 5. config（GitHub の issuer / JWKS）
+          jq -n '{bound_issuer:"https://token.actions.githubusercontent.com",
+                  jwks_url:"https://token.actions.githubusercontent.com/.well-known/jwks"}' > "$BODY"
+          code=$(req PUT auth/github-oidc/config "$BODY")
+          want "$code" 200 204
+          echo "ok: auth/github-oidc/config を設定した"
+
+          # 6. policy oneserver-bws-read（secret/data/oneserver/bws の read のみ）
+          policy_hcl=$(printf 'path "secret/data/oneserver/bws" {\n  capabilities = ["read"]\n}\n')
+          jq -n --arg policy "$policy_hcl" '{policy:$policy}' > "$BODY"
+          code=$(req PUT sys/policies/acl/oneserver-bws-read "$BODY")
+          want "$code" 200 204
+          echo "ok: policy oneserver-bws-read を設定した"
+
+          # 7. role oneserver-infra（aud=openbao, repository=OneServerMC/infra）
+          jq -n '{
+            role_type: "jwt",
+            user_claim: "repository",
+            bound_claims: {aud: ["openbao"], repository: ["OneServerMC/infra"]},
+            token_policies: ["oneserver-bws-read"],
+            token_ttl: "15m"
+          }' > "$BODY"
+          code=$(req PUT auth/github-oidc/role/oneserver-infra "$BODY")
+          want "$code" 200 204
+          echo "ok: role oneserver-infra を設定した"
+
+          # 8. secret/oneserver/bws に BWS トークンを保存（値は出力しない）
+          if [ -z "${BWS_TOKEN_VALUE:-}" ]; then echo "::error::BWS_ACCESS_TOKEN が空"; exit 1; fi
+          jq -n --arg t "$BWS_TOKEN_VALUE" '{data: {access_token: $t}}' > "$BODY"
+          code=$(req POST secret/data/oneserver/bws "$BODY")
+          want "$code" 200 204
+          echo "ok: secret/oneserver/bws に BWS トークンを保存した"
+
+          # 9. 検証（秘密は出さない）
+          code=$(req GET auth/github-oidc/role/oneserver-infra)
+          want "$code" 200
+          jq -c '{bound_claims:.data.bound_claims, token_policies:.data.token_policies, token_ttl:.data.token_ttl}' "$OUT"
+
+          code=$(req GET secret/metadata/oneserver/bws)
+          want "$code" 200
+          jq -c '{current_version:.data.current_version, updated_time:.data.updated_time}' "$OUT"
+
+          jq -n '{role:"oneserver-infra", jwt:"a.b.c"}' > "$BODY"
+          code=$(req POST auth/github-oidc/login "$BODY")
+          echo "dummy login status: ${code} (404/405 でなければ role が引けている)"
+
+          # 10. terraform policy を戻し、token を失効させる（失敗しても TTL で切れる）
+          restore_policy
+          code=$(req POST auth/token/revoke-self)
+          echo "revoke-self: ${code}（403 なら TTL(短命) で失効する）"
