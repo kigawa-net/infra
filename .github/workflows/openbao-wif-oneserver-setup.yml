@@ -4,7 +4,7 @@ name: OpenBao WIF setup (OneServerMC/infra)
 # 必要な OpenBao 側の設定を、このリポジトリの CI から WIF で行う一時的な移行用 workflow。
 #
 #   - auth/github-oidc (jwt, GitHub issuer) + role oneserver-infra
-#     (bound_claims: aud=openbao, repository=OneServerMC/infra)
+#     (bound_audiences: openbao, bound_claims: aud=openbao, repository=OneServerMC/infra)
 #   - policy oneserver-bws-read (secret/data/oneserver/bws の read のみ)
 #   - secret/oneserver/bws に、このリポジトリの BWS_ACCESS_TOKEN を access_token として保存
 #     （有効な machine account token。expire は GitHub secret のものと同じ）
@@ -156,6 +156,8 @@ jobs:
           jq -n '{
             role_type: "jwt",
             user_claim: "repository",
+            # bound_audiences が無いと「audience claim found in JWT but no audiences bound to the role」で login が 400 になる
+            bound_audiences: ["openbao"],
             bound_claims: {aud: ["openbao"], repository: ["OneServerMC/infra"]},
             token_policies: ["oneserver-bws-read"],
             token_ttl: "15m"
