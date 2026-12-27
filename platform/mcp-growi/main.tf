@@ -24,13 +24,13 @@ resource "random_password" "cookie_secret" {
   }
 }
 
-resource "bitwarden-sm_secret" "client_secret" {
+resource "bitwarden-secrets_secret" "client_secret" {
   key        = "mcp-growi-keycloak-client-secret"
   value      = keycloak_openid_client.mcp_growi.client_secret
   project_id = var.bws_project_id
 }
 
-resource "bitwarden-sm_secret" "cookie_secret" {
+resource "bitwarden-secrets_secret" "cookie_secret" {
   key        = "mcp-growi-keycloak-cookie-secret"
   value      = random_password.cookie_secret.result
   project_id = var.bws_project_id

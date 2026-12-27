@@ -91,3 +91,21 @@ module "node_watchdog" {
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
 }
+
+# unattended-upgrades → needrestart が containerd.service を再起動するのを防ぐ(2026-12-19)。
+# needrestart は、コンテナ内プロセス(keycloak の jar など)が「古い」と判定すると、
+# 親の containerd-shim を辿って containerd.service に帰属させ、毎回の自動更新のたびに
+# `systemctl restart containerd` を実行していた(12-16 / 12-17 / 12-19 に一致)。
+# CRI が約13秒不通になり、kubelet が ExecSync / imageFs stats を失敗する
+# (k8s4 では 12-18 06:49 の再起動が Node Ready フラップ 06:50:06 と一致した)。
+# containerd の実バイナリや共有ライブラリが本当に変わったときは、
+# メンテナンス時に手動で再起動する(needrestart に任せない)。
+module "needrestart_exclude" {
+  source = "../modules/needrestart-exclude"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+  units           = ["containerd.service"]
+}

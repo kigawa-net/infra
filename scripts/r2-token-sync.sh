@@ -50,6 +50,11 @@ case "$key" in
     bws_access_key_id_secret="dcb5a742-001d-4b04-9581-b4dd00263c30"
     bws_secret_key_secret="c4779430-503a-4cc0-b4fd-b4dd00263d66"
     ;;
+  fortis_backup)
+    # kigawa-net-k8s fortis/fortis-backup-cronjob がクラスタ外コピーに使う
+    bws_access_key_id_secret="ffdeae24-6740-4d11-8efb-b525006a58d5"
+    bws_secret_key_secret="13dbdd47-4849-4138-9b8d-b525006a597f"
+    ;;
   *)
     bws_access_key_id_secret=""
     bws_secret_key_secret=""

@@ -159,8 +159,10 @@ records:
       ttl: 1
       proxied: true
     internal:
+      # 2026-12-20: Kubernetes API VIP(10.0.0.100)を指していて内部クライアントから
+      # apex への80/443が connection refused になっていた。web LB(10.0.0.240)に修正。
       type: A
-      content: "10.0.0.100"
+      content: "10.0.0.240"
     ingress: true
 
   # el-6（ドパ戦）のドメイン。2026-11-28 に el-6.kigawa.net から dopaikusa.kigawa.net へ変更した。

@@ -44,6 +44,7 @@ data "external" "sudo_password" {
 # Cloudflare の API トークン(certbot の DNS-01 用。kigawa.net の DNS 編集のみ、IP 制限つき)。
 # TLS の秘密鍵は Terraform を通らない。トークンだけを bws から読む(SSH 鍵と同じく、state には入る)。
 # ID が空のときは、Bitwarden に触れずに止める。
+# (フォールバック。#700 の dns01_tokens 適用後は下の terraform_remote_state が優先される)
 data "external" "cloudflare_api_token" {
   count = local.node_enabled ? 1 : 0
 
@@ -55,6 +56,37 @@ data "external" "cloudflare_api_token" {
     jq -n --arg value "$value" '{"value": $value}'
   EOT
   ]
+}
+
+# DNS-01 用トークンの本来の出所(hardware/cloudflare の state、#700 dns01_tokens.tf)。
+# state に dns01_tokens が無い(#700 未適用)間は bws の既存トークンが使われ、
+# 適用後は自動で state の値に切り替わる(無停止の移行)。
+data "terraform_remote_state" "cloudflare_dns01" {
+  count = local.node_enabled ? 1 : 0
+
+  backend = "s3"
+  config = {
+    bucket = "infra"
+    key    = "hardware/cloudflare/terraform.tfstate"
+    region = "auto"
+    endpoints = {
+      s3 = "https://e9f30fd43ef4cc3d46050e34dad5c811.r2.cloudflarestorage.com"
+    }
+    skip_credentials_validation = true
+    skip_metadata_api_check     = true
+    skip_region_validation      = true
+    skip_requesting_account_id  = true
+    use_path_style              = true
+  }
+}
+
+locals {
+  # state に outputs.dns01_tokens が無ければ try が空文字にし、bws へフォールバックする。
+  # 両方無い場合は空で、node_check の precondition で止まる。
+  dns01_token = try(
+    data.terraform_remote_state.cloudflare_dns01[0].outputs.dns01_tokens["bao_02"],
+    try(data.external.cloudflare_api_token[0].result.value, "")
+  )
 }
 
 # Sealed(Unseal が必要)になったときの Discord 通知の Webhook URL(issue #444)。
@@ -97,8 +129,8 @@ resource "terraform_data" "node_check" {
       error_message = "openbao_node_enabled = true には openbao_deb_sha256 の設定が必要。"
     }
     precondition {
-      condition     = var.cloudflare_api_token_bitwarden_id != ""
-      error_message = "openbao_node_enabled = true には cloudflare_api_token_bitwarden_id の設定が必要(certbot の DNS-01 に使う Cloudflare のトークン)。"
+      condition     = local.dns01_token != ""
+      error_message = "openbao_node_enabled = true には DNS-01 用トークンの取得が必要 (hardware/cloudflare の dns01_tokens (#700) か、cloudflare_api_token_bitwarden_id の bws 値のいずれか)。"
     }
     precondition {
       condition     = length(var.peers) > 0
@@ -149,7 +181,7 @@ module "openbao_node" {
   peers                = var.peers
   openbao_version      = var.openbao_version
   openbao_deb_sha256   = var.openbao_deb_sha256
-  cloudflare_api_token = data.external.cloudflare_api_token[0].result.value
+  cloudflare_api_token = local.dns01_token
   acme_email           = var.acme_email
   acme_staging         = var.acme_staging
   wipe_data_on_failure = var.wipe_data_on_failure

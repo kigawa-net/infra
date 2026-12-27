@@ -849,7 +849,7 @@ resource "null_resource" "inuyama_gateway_services" {
     # kigawa-net/infra#178: 旧alice-ingress/alice-minecraft削除ステップを追加した
     # ことでスクリプト内容が変わったが、上記の値自体は変化していないため、
     # このtriggerを明示的に更新して再実行(旧Service削除)を強制する
-    script_revision = "alice-cleanup-2026-09-30"
+    script_revision = "istio-gateway-2026-12-25"
   }
 
   connection {
@@ -919,20 +919,23 @@ resource "null_resource" "inuyama_gateway_services" {
         type: LoadBalancer
         loadBalancerIP: ${var.gateway_ingress_vip}
         externalTrafficPolicy: Cluster
+        # Istio Gateway API (Gateway system/inuyama) の自動生成 Pod へ切り替え。
+        # 戻すときはこの selector を HAProxy (app.kubernetes.io/instance: haproxy,
+        # app.kubernetes.io/name: kubernetes-ingress) に、targetPort を http/https に戻す。
         selector:
-          app.kubernetes.io/instance: haproxy
-          app.kubernetes.io/name: kubernetes-ingress
+          app.kigawa.net/component: inuyama-gateway
+          gateway.networking.k8s.io/gateway-name: inuyama
         ports:
         - appProtocol: http
           name: http
           port: 80
           protocol: TCP
-          targetPort: http
+          targetPort: 80
         - appProtocol: https
           name: https
           port: 443
           protocol: TCP
-          targetPort: https
+          targetPort: 443
       ---
       apiVersion: v1
       kind: Service
@@ -964,7 +967,7 @@ resource "null_resource" "inuyama_gateway_services" {
 
   provisioner "remote-exec" {
     inline = [
-      "sudo -S env SECRET_STAGE_DIR=${local.inuyama_gateway_services_secret_dir} bash /tmp/k8s4-inuyama-gateway-services-secret-stage.sh run -- bash -c 'bash /tmp/inuyama-gateway-services.sh && rm -f /tmp/inuyama-gateway-services.sh /tmp/inuyama-gateway-services.yaml'; rc=$?; rm -f /tmp/k8s4-inuyama-gateway-services-secret-stage.sh; exit $rc",
+      "sudo -S env SECRET_STAGE_DIR=${local.inuyama_gateway_services_secret_dir} bash /tmp/k8s4-inuyama-gateway-services-secret-stage.sh run -- bash -c 'bash /tmp/inuyama-gateway-services.sh && rm -f /tmp/inuyama-gateway-services.sh /tmp/inuyama-gateway-services.yaml' < ${local.inuyama_gateway_services_secret_dir}/sudo-pass; rc=$?; rm -f /tmp/k8s4-inuyama-gateway-services-secret-stage.sh; exit $rc",
     ]
   }
 }
@@ -1325,4 +1328,18 @@ module "gre_overlay" {
     { name = "bao02", local = "10.250.0.11", remote = "10.250.0.1", address = "172.31.250.1/31" },
     { name = "bao03", local = "10.250.0.11", remote = "10.250.0.31", address = "172.31.250.7/31" },
   ]
+}
+
+# unattended-upgrades → needrestart が containerd.service を再起動するのを防ぐ(2026-12-19)。
+# needrestart はコンテナ内プロセスを containerd.service に帰属させてしまい、
+# 自動更新のたびに `systemctl restart containerd` していた。k8s4 では 12-18 06:49:58 の
+# 再起動が Node Ready フラップ 06:50:06 と一致した。本当に必要な再起動はメンテナンス時に手動で行う。
+module "needrestart_exclude" {
+  source = "../modules/needrestart-exclude"
+
+  host            = var.server_ip
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+  units           = ["containerd.service"]
 }

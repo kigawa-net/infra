@@ -1,5 +1,5 @@
 output "cookie_secret_bws_id" {
-  description = "kigawa-net-k8s の opencode/oauth2-proxy-bws.yaml の bwSecretId に設定する"
+  description = "kigawa-net-k8s の opencode/oauth2-proxy-bws.yaml の値を、手動作成した対応 Secret に設定する(k8s の BitwardenSecret operator は廃止済み。kigawa-net-k8s docs/sm-operator-removal.md 参照)"
   value       = bitwarden-secrets_secret.cookie_secret.id
 }
 

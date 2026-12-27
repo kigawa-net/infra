@@ -105,7 +105,9 @@ jobs:
             #  - 適用が人間専用のモジュール(PLATFORM_MANUAL_MODULES)。OpenBao の
             #    管理者 token を CI に渡さないため(#469 Phase 2 設計 §5)、
             #    CI は fmt / validate(terraform-validate.yml)だけを行う。
-            PLATFORM_MANUAL_MODULES=" openbao-config "
+            #    mcp-growi は R2 の state が空(実リソースは手動運用)で、CI の自動
+            #    apply が既存の Keycloak client / BWS 項目と衝突するため除外する。
+            PLATFORM_MANUAL_MODULES=" openbao-config mcp-growi "
             PLATFORM_MODULES=$(git diff --name-only $DIFF_SPEC -- platform/ \
               | grep -v "$EXCLUDE_PATTERN" \
               | grep '^platform/[^/]\+/' | cut -d'/' -f2 | sort -u \
@@ -441,6 +443,7 @@ jobs:
           BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
           BW_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
         run: ./${{ matrix.dir }}/run.sh ${{ matrix.module }} init -input=false
+
 
       - name: Terraform Plan
         env:

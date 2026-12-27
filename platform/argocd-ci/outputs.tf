@@ -1,5 +1,5 @@
 output "token_bws_id" {
-  description = "BWS secret ID for the ArgoCD API token — set as bwSecretId in a BitwardenSecret CRD"
+  description = "BWS secret ID for the ArgoCD API token。クラスタの Secret は手動作成して設定する(k8s の BitwardenSecret operator 廃止済み。kigawa-net-k8s docs/sm-operator-removal.md 参照)"
   value       = bitwarden-secrets_secret.rpgcore_pr_ci_token.id
 }
 

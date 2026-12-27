@@ -108,3 +108,17 @@ module "node_watchdog" {
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
 }
+
+# unattended-upgrades → needrestart が containerd.service を再起動するのを防ぐ(2026-12-19)。
+# needrestart はコンテナ内プロセスを containerd.service に帰属させてしまい、自動更新のたびに
+# CRI を約13秒不通にする(worker4 は 12-16/17/19、k8s4 は 12-18 06:49:58 に再起動し、
+# 後者は Node Ready フラップ 06:50:06 と一致)。本当に必要な再起動はメンテナンス時に手動で行う。
+module "needrestart_exclude" {
+  source = "../modules/needrestart-exclude"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+  units           = ["containerd.service"]
+}

@@ -26,3 +26,34 @@ resource "cloudflare_r2_bucket" "etcd_backup" {
   name       = "etcd-backup"
   location   = "apac"
 }
+
+# Fortis KV の日次ダンプを、クラスタ外(R2)へ複製する (kigawa-net-k8s fortis/fortis-backup-cronjob)。
+# in-cluster RGW 複製は同一 Ceph のためサイト障害に弱い。保持はライフサイクルで 90 日。
+resource "cloudflare_r2_bucket" "fortis_backup" {
+  account_id = var.account_id
+  name       = "fortis-backup"
+  location   = "apac"
+}
+
+# 日次ダンプは7世代で十分。RGW 側 (fortis-expire-90d) と同じ 90 日で消す。
+# (age は秒。90 日 = 7776000)
+resource "cloudflare_r2_bucket_lifecycle" "fortis_backup" {
+  account_id  = var.account_id
+  bucket_name = cloudflare_r2_bucket.fortis_backup.name
+
+  rules = [
+    {
+      id      = "expire-90d"
+      enabled = true
+      conditions = {
+        prefix = ""
+      }
+      delete_objects_transition = {
+        condition = {
+          type    = "Age"
+          max_age = 7776000
+        }
+      }
+    },
+  ]
+}
