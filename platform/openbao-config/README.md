@@ -7,6 +7,9 @@ kigawa-net/infra#469 Phase 2、設計は [`docs/openbao-phase2-auth-design.md`](
   `repository` と `ref` のみで固定し、`sub` の glob は使わない。
 - Policy は読み取りだけ。読めるのは `kv/data/ci/<repo>/<ref>/*` と
   `kv/metadata/ci/<repo>/<ref>/*` だけ（既定 deny のため、ここに書かない経路は通らない）。
+  `<repo>` は既定でリポジトリ名（`kigawa-net/recl` → `recl`）だが、**別 org に同名
+  リポジトリがあってパスが衝突するとき**（例: `kigawa-net/infra` と `OneServerMC/infra`）
+  は Role ごとに `kv_repo` で上書きできる（`oneservermc/infra` 等）。
 - `token_ttl` 300 秒 / `token_max_ttl` 600 秒、`token_no_default_policy = true`。
 
 ## 適用は CI（WIF。設計 §5）
@@ -58,7 +61,8 @@ kv/data/ci/<repo>/<ref>/<name>      # 例: kv/data/ci/recl/main/database-url
 
 `<repo>` はリポジトリ名だけ（`kigawa-net/recl` → `recl`）、`<ref>` は
 `refs/heads/main` → `main`。**書き込みは人間の管理者だけ**（CI 用の書込 Policy は作らない）。
-同じリポジトリ名が別の org にあったら衝突する。そのときはこの規約を見直す。
+同じリポジトリ名が別の org にあったら衝突する。そのときは Role に `kv_repo` を
+設定してパスを分ける（例: OneServerMC/infra は `kv/data/ci/oneservermc/infra/main/*`）。
 
 ## Role を増やす
 

@@ -9,9 +9,12 @@
 
 locals {
   ci = { for name, r in var.ci_roles : name => {
-    repository  = r.repository
-    ref         = r.ref
-    repo_short  = element(split("/", r.repository), length(split("/", r.repository)) - 1)
+    repository = r.repository
+    ref        = r.ref
+    repo_short = element(split("/", r.repository), length(split("/", r.repository)) - 1)
+    # 既定は repo_short。同名リポジトリ(kigawa-net/infra と OneServerMC/infra 等)で
+    # KV のパスが衝突するときだけ kv_repo で上書きする(kv/data/ci/<kv_repo>/<ref>)。
+    kv_repo     = coalesce(r.kv_repo, element(split("/", r.repository), length(split("/", r.repository)) - 1))
     ref_short   = element(split("/", r.ref), length(split("/", r.ref)) - 1)
     policy_name = "ci-${name}"
   } }
@@ -34,10 +37,10 @@ resource "vault_policy" "ci" {
 
   policy = <<-EOT
     # CI は自 repo / 自 ref の KV だけ読む(#469 Phase 2 §3)。書き込みは人間だけ。
-    path "kv/data/ci/${each.value.repo_short}/${each.value.ref_short}/*" {
+    path "kv/data/ci/${each.value.kv_repo}/${each.value.ref_short}/*" {
       capabilities = ["read"]
     }
-    path "kv/metadata/ci/${each.value.repo_short}/${each.value.ref_short}/*" {
+    path "kv/metadata/ci/${each.value.kv_repo}/${each.value.ref_short}/*" {
       capabilities = ["read", "list"]
     }
   EOT

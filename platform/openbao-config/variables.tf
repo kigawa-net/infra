@@ -16,10 +16,13 @@ variable "ci_roles" {
     英数字と - _ だけ)。repository / ref は GitHub OIDC の claim の値そのもの
     (ref は refs/heads/main の形)。KV のパスは repository の最後の要素と
     ref の最後の要素から作る(kv/data/ci/<repo>/<ref>)。
+    異なる org に同名リポジトリがありパスが衝突する場合だけ kv_repo で
+    <repo> 部分を上書きできる(既定は repository の最後の要素)。
   EOT
   type = map(object({
     repository = string
     ref        = string
+    kv_repo    = optional(string)
   }))
 
   validation {
@@ -34,12 +37,26 @@ variable "ci_roles" {
     condition     = alltrue([for name, r in var.ci_roles : startswith(r.ref, "refs/")])
     error_message = "ref は refs/heads/main の形にしてください(末尾の要素が KV のパスになる)。"
   }
+  validation {
+    condition = alltrue([
+      for name, r in var.ci_roles : r.kv_repo == null || can(regex("^[A-Za-z0-9/_-]+$", r.kv_repo))
+    ])
+    error_message = "kv_repo は英数字と / _ - だけにしてください。"
+  }
 
   default = {
     # #469 の canary。自パスだけ読めることを CI で確認してから増やす(設計 §7 3.)
     infra-main = {
       repository = "kigawa-net/infra"
       ref        = "refs/heads/main"
+    }
+    # OneServerMC/infra の Terraform CI 用(OneServerMC/infra#227。BWS トークンを
+    # OpenBao 経由で払い出す WIF)。別 org でリポジトリ名が同じ "infra" なので
+    # kv_repo で KV のパスを分ける(上の infra-main と衝突させない)。
+    oneservermc-infra-main = {
+      repository = "OneServerMC/infra"
+      ref        = "refs/heads/main"
+      kv_repo    = "oneservermc/infra"
     }
   }
 }
