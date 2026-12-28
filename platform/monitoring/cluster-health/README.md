@@ -7,6 +7,7 @@ ArgoCD Application `prometheus-monitoring`（namespace `argocd`）が
 - `forgejo-backup-rules.yml`: Forgejo バックアップ（毎日 03:00）の停滞・失敗
 - `ceph-health-rules.yml`: Ceph の HEALTH_ERR / PG 不足 / OSD down / degraded / **OSD・クラスタの nearfull・full**
 - `node-io-pressure-rules.yml`: ノードの **I/O 飽和（PSI io full）** と kubelet の sandbox/container 操作エラー
+- `kubelet-log-rules.yml` / `worker5-host-kubelet-log.yml`: worker5 の kubelet/containerd ログの件数（`is reserved for` / `failed to delete task`）を textfile exporter 経由で直接監視
 
 ## Ceph の容量アラート（2026-12-06 追加）
 
@@ -51,6 +52,24 @@ CPU 側の待ちしか見ておらず、PSI の full は見ていなかった。
 `is reserved for` / `failed to delete task` を直接数えられず、kubelet のランタイム操作エラー指標で
 代理している。`is reserved for` の確認はノード上で
 `journalctl -u kubelet --since '30 min ago' | grep 'is reserved for'` を実行する。
+
+## kubelet / containerd のログ件数アラート（2026-12-28 追加・worker5 のみ）
+
+ログ基盤（Loki 等）が無いため、worker5 のホストの node_exporter（systemd）に textfile collector を足し、
+`journalctl` の件数を数える小さなスクリプトを 1 分毎の systemd timer で回してメトリクスにしている。
+2026-10-02 の worker5 障害では `is reserved for` が 23626 回、`failed to delete task` が 8734 回出た。
+
+| アラート | 条件 | 重症度 |
+|---|---|---|
+| `KubeletLogReservedSandbox` | `increase(kubelet_log_reserved_total[10m]) > 0`（5 分） | warning |
+| `ContainerdLogFailedDeleteTask` | `increase(containerd_log_failed_delete_task_total[10m]) > 0`（5 分） | warning |
+
+- worker5 のセットアップ（2026-12-28 手作業、terraform 未反映）:
+  - `/usr/local/bin/kubelet-log-metrics.sh` → `/var/lib/node_exporter/textfile/kubelet_log.prom`
+  - `/etc/systemd/system/kubelet-log-metrics.{service,timer}`（1 分毎）
+  - `/etc/systemd/system/node_exporter.service.d/10-textfile.conf`（`--collector.textfile.directory=/var/lib/node_exporter/textfile`）
+- ホストに node_exporter があるのは worker5 だけなので、ScrapeConfig は worker5 のみ（`job="node-host-log"`）。
+- TODO: この構成を terraform（`hardware/modules/node-exporter` の `textfile_directory` と新モジュール）に反映する。
 
 ## なぜ k8s-system ではなくここか
 

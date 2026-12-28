@@ -1,0 +1,36 @@
+---
+# kubelet / containerd のログ件数メトリクス (worker5 の node_exporter textfile) のアラート。
+# 2026-10-02 の worker5 障害では、containerd の boltdb に sandbox 予約が残り、
+# kubelet ログに "is reserved for" が 23626 回、containerd ログに "failed to delete task" が 8734 回出た。
+# kubelet のランタイム操作エラー (KubeletRuntimeOperationErrors) でも代理できるが、
+# ログの件数を直接見る方が原因が明確になる。
+# 指標は worker5-host-kubelet-log.yml の ScrapeConfig (job="node-host-log") から来る。
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kubelet-log-rules
+  namespace: prometheus
+  labels:
+    release: prometheus-helm
+spec:
+  groups:
+    - name: kubelet-log
+      interval: 1m
+      rules:
+        - alert: KubeletLogReservedSandbox
+          expr: increase(kubelet_log_reserved_total{job="node-host-log"}[10m]) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ノード {{ $labels.node }} の kubelet ログに 'is reserved for' が出ています"
+            description: "containerd の sandbox/container 名の予約衝突が 10 分で {{ $value | humanize }} 件発生しています。`journalctl -u kubelet --since '10 min ago' | grep 'is reserved for'`、`crictl pods`、`journalctl -u containerd | grep 'failed to delete task'` を確認してください。再起動では直らないことがあります (2026-10-02 worker5)。"
+
+        - alert: ContainerdLogFailedDeleteTask
+          expr: increase(containerd_log_failed_delete_task_total{job="node-host-log"}[10m]) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ノード {{ $labels.node }} の containerd ログに 'failed to delete task' が出ています"
+            description: "containerd が task を削除できていない記録が 10 分で {{ $value | humanize }} 件あります。`journalctl -u containerd --since '10 min ago' | grep 'failed to delete task'`、`crictl ps -a`、`crictl pods` を確認してください。"
