@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "external-health-watchdog",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-28",
+  // cron だけで使うので公開ルート(workers.dev)は持たせない。
+  "workers_dev": false,
+  "observability": {
+    "enabled": true
+  },
+  // 1分ごとに admin-panel の /health を確認する。連続して FAILURE_THRESHOLD 回
+  // 失敗したら Discord へ通知し、復旧したら復旧通知を出す。
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "vars": {
+    "HEALTH_URL": "https://admin.kigawa.net/health",
+    "FAILURE_THRESHOLD": "3"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "STATE",
+      "id": "8b11fe09498048e2849308182c76787f"
+    }
+  ]
+}
