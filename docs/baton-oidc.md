@@ -164,3 +164,40 @@ export BWS_ACCESS_TOKEN=...
 DCR で作られたクライアントに audience mapper は付かないため、Baton は
 v0.10.417 以降、`oidc.mcp_client_id` が無ければ realm 内クライアントの
 トークンを通す（issuer の署名検証と email 許可リストは常に有効）。
+
+## Resource Indicators (RFC 8707) の扱い（2026-12-28 時点: 無効のまま）
+
+MCP 2025-11-25 対応として Keycloak の experimental 機能 `resource-indicators` の
+有効化を検討したが、次の理由で機能は無効のまま維持している。
+
+- 機能は Keycloak 全体（全 realm）に効く。realm `kigawa-net` にも Claude / ChatGPT /
+  Grok / Muse が recl 向けに `resource=https://recl.kigawa.net` または
+  `https://recl.kigawa.net/mcp` を送っており、有効化すると以下が壊れる。
+  - realm `kigawa-net` の CIMD profile に `cimd-resource-indicator-allow-list` が
+    無いため、CIMD クライアントは `invalid_target` で拒否される。
+  - DCR クライアント（Grok / Muse 等）は Audience mapper を持たないため、
+    `ResourceIndicatorsPostProcessor` が `invalid_target` を返す。
+  - post-processor はトークンの `aud` を `resource` の URL に**置換**するため、
+    recl の `RECL_OIDC_AUDIENCE=recl` 検証（`recl:audience` スコープの aud=recl）と
+    衝突する。
+- realm `develop` でも DCR クライアントには CIMD executor のような自動 Audience
+  mapper 付与が無く、事前の mapper 設定が要る。DCR はコネクタ追加ごとにクライアントが
+  増えるため、realm デフォルトスコープで全クライアントの aud を汚さずに自動対応する
+  手段が現状無い。
+- 機能無効でも ChatGPT / Claude / Grok / Muse の認可・トークン取得・MCP 疎通は
+  確認済み（Baton は `mcp_client_id` 未設定なら `azp` で通す）。realm `develop` の
+  CIMD profile には `cimd-resource-indicator-allow-list: ["https://baton.kigawa.net/mcp"]`
+  を設定済みで、有効化時に CIMD クライアントへ Audience mapper を自動付与できる。
+
+将来有効化する場合のチェックリスト:
+
+- [ ] recl（と必要なら admin-panel MCP など realm `kigawa-net` の resource server）が
+      resource URL の `aud` を受け入れるよう実装・設定を更新する。
+- [ ] realm `kigawa-net` の CIMD profile に `cimd-resource-indicator-allow-list` を設定する。
+- [ ] 各 resource server クライアントに属性 `resource_url` を設定する（recl は URL が
+      2 種類あるため要注意）。
+- [ ] CIMD 以外の MCP クライアント（DCR / 静的）へ Audience mapper を配る仕組みを用意する。
+- [ ] Baton で `mcp_client_id` を設定する場合は `https://baton.kigawa.net/mcp` を aud として
+      許可するよう `oidc_verify_access_token` を更新する。
+- [ ] k8s-system の Keycloak CR を `--features=cimd,resource-indicators` にして
+      ローリング再起動し、全コネクタの認可・トークン取得を再確認する。
