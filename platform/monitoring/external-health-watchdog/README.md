@@ -69,3 +69,30 @@ node --test
 Cloudflare の Workers Logs で `healthUrl` のログを確認する。
 Cron Trigger の追加・変更は Cloudflare 全体へ最大15分ほどで反映される
 (それまで実行が飛ぶことがある)。
+
+## 通知を受けたときの一次対応
+
+Watchdog まわりの通知は2種類ある。まず文面で見分ける。
+
+| 通知の文面 | 意味 | 見る場所 |
+|---|---|---|
+| `🚨 監視パイプライン停止の可能性: … Watchdog ping が15分以上届いていません` | クラスタは生きているが Prometheus/Alertmanager が止まっている疑い（admin-panel が出す） | prometheus namespace の Pod・ノード |
+| `🚨 外形監視: https://admin.kigawa.net/api/watchdog/health が 3 分以上応答しません` | admin-panel・クラスタ・イングレス経路が落ちている、または Watchdog の ping が止まっている（503）（この Worker が出す） | admin-panel・ノード・経路 |
+
+どちらも最初にやることは同じ。読み取りだけで切り分ける。
+
+1. ノード: `kubectl --context prod get nodes`（NotReady / DiskPressure が無いか）
+2. Prometheus / Alertmanager: `kubectl --context prod -n prometheus get pods` と
+   `kubectl --context prod -n prometheus describe pod <prometheus|alertmanager の Pod>`
+   — Pending の理由（disk-pressure・メモリ不足など）を確認する。
+   2026-09 の事例では Prometheus が Pending のまま 5時間52分止まり、誰も気付けなかった。
+3. admin-panel: `kubectl --context prod -n kigawa-net-admin-panel get pods` /
+   `kubectl --context prod -n kigawa-net-admin-panel logs deploy/admin-panel-api --tail=50`
+4. 直接確認:
+   - `https://admin.kigawa.net/api/watchdog/health`（200 `{"status":"ok"}` / 503 `stale|disabled|error`）
+   - DB の最終 ping: `kubectl --context prod exec -n kigawa-net-admin-panel admin-panel-mariadb-0 -- sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "SELECT last_ping_at, TIMESTAMPDIFF(SECOND,last_ping_at,NOW()) AS age_s FROM admin_panel.watchdog_ping;"'`
+   - Alertmanager の Watchdog の receivers:
+     `kubectl --context prod get --raw "/api/v1/namespaces/prometheus/services/alertmanager-operated:9093/proxy/api/v2/alerts"`（`watchdog-webhook` になっているか）
+
+ping が再開すれば admin-panel の通知は自動でおさまる（同じ障害の再通知は6時間おき）。
+この Worker は復旧時に `✅ 外形監視: … が復旧しました。` を1回出す。
