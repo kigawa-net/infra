@@ -109,3 +109,26 @@ module "needrestart_exclude" {
   sudo_password   = data.external.sudo_password.result.value
   units           = ["containerd.service"]
 }
+
+# kubelet / containerd ログの件数 ("is reserved for" / "failed to delete task") を
+# node_exporter の textfile collector 経由で出す (2026-12-28、worker5 と同じ監視を全 worker に広げる)。
+module "node_exporter" {
+  source = "../modules/node-exporter"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+
+  # kubelet-log-metrics モジュールの textfile_directory(既定は同じ値)と合わせること。
+  textfile_directory = "/var/lib/node_exporter/textfile"
+}
+
+module "kubelet_log_metrics" {
+  source = "../modules/kubelet-log-metrics"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
+}
