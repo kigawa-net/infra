@@ -6,6 +6,7 @@ ArgoCD Application `prometheus-monitoring`（namespace `argocd`）が
 
 - `forgejo-backup-rules.yml`: Forgejo バックアップ（毎日 03:00）の停滞・失敗
 - `ceph-health-rules.yml`: Ceph の HEALTH_ERR / PG 不足 / OSD down / degraded / **OSD・クラスタの nearfull・full**
+- `node-io-pressure-rules.yml`: ノードの **I/O 飽和（PSI io full）** と kubelet の sandbox/container 操作エラー
 
 ## Ceph の容量アラート（2026-12-06 追加）
 
@@ -25,6 +26,29 @@ Ceph は書き込みを拒否するため、**S3（RGW）への録音保存と M
 
 nearfull は**バックフィルも止める**ので、リカバリ中のクラスタでは
 「misplaced が減らない」の原因にもなる。まず `ceph osd df` で偏りを見る。
+
+## ノードの I/O 飽和アラート（2026-12-28 追加）
+
+2026-10-02 の worker5 障害では、root fs が HDD の頃に **PSI io full が 64〜70% のまま持続**し、
+`jbd2/dm-3-8` が D 状態で張り付いて Pod が起動しなくなった。既存の `NodeIOWaitHigh`（CPU iowait）は
+CPU 側の待ちしか見ておらず、PSI の full は見ていなかった。指標は node_exporter の
+`node_pressure_io_stalled_seconds_total`（PSI io full の累積秒）。`rate(...[5m])` が 0.5 なら、
+直近 5 分の 50% の時間、全タスクが I/O 待ちで停止していたことになる。
+
+| アラート | 条件 | 重症度 |
+|---|---|---|
+| `NodeIOPressureHigh` | PSI io full > 50%（15 分） | warning |
+| `NodeIOPressureCritical` | PSI io full > 80%（10 分） | critical |
+| `KubeletRuntimeOperationErrors` | `run_pod_sandbox` / `podsandbox_status` / `start_container` エラー > 0.01/s（10 分） | warning |
+
+閾値は 2026-12-28 時点の実測に合わせた。平常時（avg1h）でも Ceph OSD の HDD 由来で 20〜42%、
+7 日最大は再起動直後の起動集中で 83% なので、20% だと常時発火する。`job="node-exporter"` に
+絞るのは `node` ラベルが付くのがこの scrape だけだから（`kubernetes-pods` 側には無い）。
+
+`KubeletRuntimeOperationErrors` は、ログ基盤（Loki 等）が無いので containerd の
+`is reserved for` / `failed to delete task` を直接数えられず、kubelet のランタイム操作エラー指標で
+代理している。`is reserved for` の確認はノード上で
+`journalctl -u kubelet --since '30 min ago' | grep 'is reserved for'` を実行する。
 
 ## なぜ k8s-system ではなくここか
 

@@ -1,0 +1,55 @@
+---
+# ノードの I/O 飽和 (PSI io full) と kubelet ランタイム操作エラーの監視。
+# 2026-10-02 の worker5 障害 (root fs が HDD の頃、再起動後も PSI io full が 64〜70% で持続し、
+# jbd2/dm-3-8 が D 状態で張り付いた) を再発検知する。既存の NodeIOWaitHigh は CPU iowait しか
+# 見ておらず、PSI の "full" (全タスクが I/O で止まった時間の割合) は見ていなかった。
+# 指標は node_exporter の node_pressure_io_stalled_seconds_total (PSI io full の累積秒)。
+# rate(...[5m]) = 0.5 なら、直近 5 分の 50% の時間、全タスクが I/O 待ちで停止している。
+#
+# 閾値の根拠 (2026-12-28 時点): 平常時のノードの avg1h は 0〜42% (Ceph OSD の HDD 由来)、
+# 7 日最大は 83% (再起動直後の起動集中)。20% では常時発火するので 50% / 80% にした。
+# job="node-exporter" に絞るのは、node ラベルが付くのがこの scrape だけだから。
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: node-io-pressure-rules
+  namespace: prometheus
+  labels:
+    release: prometheus-helm
+spec:
+  groups:
+    - name: node-io-pressure
+      interval: 1m
+      rules:
+        - alert: NodeIOPressureHigh
+          expr: rate(node_pressure_io_stalled_seconds_total{job="node-exporter"}[5m]) > 0.5
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ノード {{ $labels.node }} の I/O 飽和 (PSI io full {{ $value | humanizePercentage }}) が 15 分以上続いています"
+            description: "全タスクが I/O で停止している時間の割合 (PSI io full) が直近 5 分で 50% を超え、15 分以上続いています。root ディスクや Ceph OSD の飽和を確認してください。ノード上で `cat /proc/pressure/io`, `iostat -x 1`, `ps -eo pid,stat,comm | awk '$2 ~ /^D/'`, `dmesg -T | grep -iE 'I/O error|task .* blocked'` を実行します。"
+
+        - alert: NodeIOPressureCritical
+          expr: rate(node_pressure_io_stalled_seconds_total{job="node-exporter"}[5m]) > 0.8
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "ノード {{ $labels.node }} の I/O 飽和が危険域です (PSI io full {{ $value | humanizePercentage }})"
+            description: "直近 5 分の 80% 以上の時間、全タスクが I/O 待ちで停止しています。Pod の起動/停止が詰まり、jbd2 が D 状態で張り付く可能性があります。ノードを cordon して I/O 発生源 (root fs / Ceph OSD) を特定してください。`iostat -x 1` と `cat /proc/pressure/io` を確認します。"
+
+        # containerd の sandbox/container 名予約の衝突 ("is reserved for ...") は
+        # kubelet の run_pod_sandbox エラーとして現れる (2026-10-02 の worker5)。
+        # ログ (Loki 等) は無いので、kubelet のランタイム操作エラー指標で代理する。
+        - alert: KubeletRuntimeOperationErrors
+          expr: |
+            sum by (node) (
+              rate(kubelet_runtime_operations_errors_total{operation_type=~"run_pod_sandbox|podsandbox_status|start_container"}[10m])
+            ) > 0.01
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ノード {{ $labels.node }} で kubelet の sandbox/container 操作エラーが続いています"
+            description: "run_pod_sandbox / podsandbox_status / start_container のエラーが毎秒 0.01 回 (約 36 回/時) を超えています。containerd の予約エラー (\"is reserved for\") や sandbox 作成失敗を確認してください: `journalctl -u kubelet --since '30 min ago' | grep -E 'is reserved for|CreatePodSandbox'`、`crictl pods`、`journalctl -u containerd | grep 'failed to delete task'`。"
