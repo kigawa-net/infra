@@ -71,6 +71,71 @@ CPU 側の待ちしか見ておらず、PSI の full は見ていなかった。
     - `/etc/systemd/system/kubelet-log-metrics.{service,timer}`（1 分毎）
 - 全 worker（worker1/3/4/5）のホスト node_exporter の textfile を ScrapeConfig `worker-host-kubelet-log`（`job="node-host-log"`）で scrape する。
 
+## アラート発火時の一次対応（I/O 飽和・sandbox 予約エラー）
+
+2026-10-01 の worker5 障害（PSI io full が 70% 台で持続 → kubelet の `is reserved for` が
+59,369 件 → Pod が ContainerCreating で張り付く）の経験から、最初にやることをまとめる。
+
+### 1. ノードの状態を確認する（読み取りのみ）
+
+```bash
+ssh k8s-worker5   # ~/.ssh/config の Host。鍵は ~/.ssh/key/id_ed25519
+cat /proc/pressure/io            # some/full の avg10/avg60/avg300
+cat /proc/loadavg
+ps -eo pid,stat,comm | awk '$2 ~ /^D/'   # D 状態のプロセス
+df -h /                          # 容量ではなく性能の問題か確認（容量が原因なら別アラート）
+```
+
+- D 状態の見分け: `jbd2/dm-3-8` や `kworker/*+flush-*` は root ファイルシステム（LVM）の詰まり。
+  `jbd2/rbd*-8` は Ceph RBD のジャーナル（Ceph 側の backfill/recovery や slow OSD の影響）。
+- ディスク別のレイテンシは `iostat -x 1`（未導入なら `/proc/diskstats`）。
+- 2026-10-27 に worker5 の root は SSD（sdb, CT500MX500SSD1）へ交換済み。
+  現在の baseline は PSI io full 15〜25%（Ceph OSD の HDD sdc 由来）。
+
+### 2. 発生源を特定する
+
+```bash
+kubectl --context prod get nodes
+kubectl --context prod get --raw "/api/v1/namespaces/prometheus/services/prometheus-operated:9090/proxy/api/v1/query?query=rate(node_pressure_io_stalled_seconds_total%7Bjob%3D%22node-exporter%22%7D%5B5m%5D)"
+# Ceph 側（worker5 の OSD は sda=osd.11(SSD), sdc=osd.3(HDD SMR), sdd=osd.1(HDD))
+kubectl --context prod -n kigawa-system-rook-ceph exec deploy/rook-ceph-tools -- ceph -s
+kubectl --context prod -n kigawa-system-rook-ceph exec deploy/rook-ceph-tools -- ceph osd df
+```
+
+2026-10-01 の直接原因は root ディスク（当時は SMR HDD）の writeback throttling だったが、
+root を SSD にしてからは Ceph OSD の HDD（特に sdc = WD40EZAX SMR）が主な発生源。
+`osd.3/14 (SMR)` と `osd.11/13 (QLC/DRAM-less)` の扱いは infra#182 / k8s-system#240 で要判断。
+
+### 3. ノードを cordon する（Pod を新規に載せない）
+
+- **worker5 は GitOps 管理**（`kigawa01/k8s-system` の `system/k8s-worker5-node-cordon.yml`）。
+  手動 `kubectl uncordon` は ArgoCD の selfHeal で戻される。解除/再適用は PR で行う。
+  関連アラート: `Worker5UnexpectedlySchedulable`（cordon が外れたら warning）。
+- 他ノードは `kubectl --context prod cordon <node>`。
+- cordon 後、`kubectl --context prod get pods -A --field-selector spec.nodeName=<node>` で
+  詰まっている Pod を確認する。I/O が落ち着いたら uncordon。
+
+### 4. sandbox 予約エラー（`is reserved for`）が出たとき
+
+```bash
+sudo journalctl -u kubelet --since '30 min ago' | grep -c 'is reserved for'
+sudo journalctl -u containerd --since '30 min ago' | grep -c 'failed to delete task'
+crictl pods; crictl ps -a          # sudo が必要（/run/containerd が root のみ）
+```
+
+- `containerd` の再起動では **直らない**（2026-10-03 実測: 再起動前後で 1,613 件のまま。
+  名前予約は boltdb の `meta.db` に永続化されるため。containerd v2 の既知リーク）。
+  kubelet 再起動はかえって再試行を増やした。
+- 実際には kubelet が古いコンテナを reap して自己解消することがある
+  （2026-10-27 の worker5 再起動後も 1,773 件出たが自然に 0 になった）。
+  収束を待つのが第一。改善しない場合はノード再起動（I/O が落ち着いてから）。
+- `KubeletRuntimeOperationErrors` / `ContainerdLogFailedDeleteTask` も同じ流れで確認する。
+
+### 5. 記録する
+
+対応したら kigawa01/k8s-system の該当 issue（#240 / infra#182）に、
+時刻・PSI の値・D 状態のプロセス・発生源・取った処置をコメントする。
+
 ## なぜ k8s-system ではなくここか
 
 `kigawa01/k8s-system` の main が別作業で頻繁に force-push（mirror push）され、
