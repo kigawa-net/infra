@@ -14,7 +14,7 @@
     "crons": ["* * * * *"]
   },
   "vars": {
-    "HEALTH_URL": "https://admin.kigawa.net/health",
+    "HEALTH_URL": "https://admin.kigawa.net/api/watchdog/health",
     "FAILURE_THRESHOLD": "3"
   },
   "kv_namespaces": [
