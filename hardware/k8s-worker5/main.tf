@@ -212,6 +212,20 @@ module "node_exporter" {
   ssh_user        = var.ssh_user
   ssh_private_key = data.external.ssh_key.result.value
   sudo_password   = data.external.sudo_password.result.value
+
+  # kubelet-log-metrics モジュールの textfile_dir(既定は同じ値)と合わせること (2026-12-28)。
+  textfile_directory = "/var/lib/node_exporter/textfile"
+}
+
+# kubelet / containerd ログの "is reserved for" / "failed to delete task" の件数を textfile に書く。
+# 2026-10-02 の worker5 障害の直接監視用 (2026-12-28)。
+module "kubelet_log_metrics" {
+  source = "../modules/kubelet-log-metrics"
+
+  host            = var.host
+  ssh_user        = var.ssh_user
+  ssh_private_key = data.external.ssh_key.result.value
+  sudo_password   = data.external.sudo_password.result.value
 }
 
 module "cluster_route" {

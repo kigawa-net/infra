@@ -64,12 +64,12 @@ CPU 側の待ちしか見ておらず、PSI の full は見ていなかった。
 | `KubeletLogReservedSandbox` | `increase(kubelet_log_reserved_total[10m]) > 0`（5 分） | warning |
 | `ContainerdLogFailedDeleteTask` | `increase(containerd_log_failed_delete_task_total[10m]) > 0`（5 分） | warning |
 
-- worker5 のセットアップ（2026-12-28 手作業、terraform 未反映）:
-  - `/usr/local/bin/kubelet-log-metrics.sh` → `/var/lib/node_exporter/textfile/kubelet_log.prom`
-  - `/etc/systemd/system/kubelet-log-metrics.{service,timer}`（1 分毎）
-  - `/etc/systemd/system/node_exporter.service.d/10-textfile.conf`（`--collector.textfile.directory=/var/lib/node_exporter/textfile`）
+- worker5 のセットアップ（terraform 管理: `hardware/k8s-worker5/main.tf`）:
+  - `module "node_exporter"` に `textfile_directory = "/var/lib/node_exporter/textfile"` を指定（`--collector.textfile.directory`）
+  - `module "kubelet_log_metrics"`（`hardware/modules/kubelet-log-metrics`）が以下を配置:
+    - `/usr/local/bin/kubelet-log-metrics.sh` → `/var/lib/node_exporter/textfile/kubelet_log.prom`
+    - `/etc/systemd/system/kubelet-log-metrics.{service,timer}`（1 分毎）
 - ホストに node_exporter があるのは worker5 だけなので、ScrapeConfig は worker5 のみ（`job="node-host-log"`）。
-- TODO: この構成を terraform（`hardware/modules/node-exporter` の `textfile_directory` と新モジュール）に反映する。
 
 ## なぜ k8s-system ではなくここか
 
