@@ -39,7 +39,9 @@ CPU 側の待ちしか見ておらず、PSI の full は見ていなかった。
 |---|---|---|
 | `NodeIOPressureHigh` | PSI io full > 50%（15 分） | warning |
 | `NodeIOPressureCritical` | PSI io full > 80%（10 分） | critical |
-| `KubeletRuntimeOperationErrors` | `run_pod_sandbox` / `podsandbox_status` / `start_container` エラー > 0.01/s（10 分） | warning |
+| `KubeletRuntimeOperationErrors` | `run_podsandbox` / `remove_podsandbox` / `podsandbox_status` / `create_container` / `start_container` / `remove_container` エラー > 0.01/s（10 分） | warning |
+
+※ `operation_type` ラベルの実際の値は `run_podsandbox`（アンダースコアなし）。[初回 PR](https://git.kigawa.net/kigawa-net/infra/pulls/86) で `run_pod_sandbox` と書いて一致しなかったので修正した。
 
 閾値は 2026-12-28 時点の実測に合わせた。平常時（avg1h）でも Ceph OSD の HDD 由来で 20〜42%、
 7 日最大は再起動直後の起動集中で 83% なので、20% だと常時発火する。`job="node-exporter"` に

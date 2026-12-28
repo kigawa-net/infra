@@ -45,11 +45,11 @@ spec:
         - alert: KubeletRuntimeOperationErrors
           expr: |
             sum by (node) (
-              rate(kubelet_runtime_operations_errors_total{operation_type=~"run_pod_sandbox|podsandbox_status|start_container"}[10m])
+              rate(kubelet_runtime_operations_errors_total{operation_type=~"run_podsandbox|remove_podsandbox|podsandbox_status|create_container|start_container|remove_container"}[10m])
             ) > 0.01
           for: 10m
           labels:
             severity: warning
           annotations:
             summary: "ノード {{ $labels.node }} で kubelet の sandbox/container 操作エラーが続いています"
-            description: "run_pod_sandbox / podsandbox_status / start_container のエラーが毎秒 0.01 回 (約 36 回/時) を超えています。containerd の予約エラー (\"is reserved for\") や sandbox 作成失敗を確認してください: `journalctl -u kubelet --since '30 min ago' | grep -E 'is reserved for|CreatePodSandbox'`、`crictl pods`、`journalctl -u containerd | grep 'failed to delete task'`。"
+            description: "run_podsandbox / remove_podsandbox / podsandbox_status / create_container / start_container / remove_container のエラーが毎秒 0.01 回 (約 36 回/時) を超えています。containerd の予約エラー (\"is reserved for\") や sandbox 作成失敗を確認してください: `journalctl -u kubelet --since '30 min ago' | grep -E 'is reserved for|CreatePodSandbox'`、`crictl pods`、`journalctl -u containerd | grep 'failed to delete task'`。"
