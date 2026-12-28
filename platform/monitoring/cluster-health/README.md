@@ -7,7 +7,7 @@ ArgoCD Application `prometheus-monitoring`（namespace `argocd`）が
 - `forgejo-backup-rules.yml`: Forgejo バックアップ（毎日 03:00）の停滞・失敗
 - `ceph-health-rules.yml`: Ceph の HEALTH_ERR / PG 不足 / OSD down / degraded / **OSD・クラスタの nearfull・full**
 - `node-io-pressure-rules.yml`: ノードの **I/O 飽和（PSI io full）** と kubelet の sandbox/container 操作エラー
-- `kubelet-log-rules.yml` / `worker5-host-kubelet-log.yml`: worker5 の kubelet/containerd ログの件数（`is reserved for` / `failed to delete task`）を textfile exporter 経由で直接監視
+- `kubelet-log-rules.yml` / `worker-host-kubelet-log.yml`: 全 worker の kubelet/containerd ログの件数（`is reserved for` / `failed to delete task`）を textfile exporter 経由で直接監視
 
 ## Ceph の容量アラート（2026-12-06 追加）
 
@@ -53,9 +53,9 @@ CPU 側の待ちしか見ておらず、PSI の full は見ていなかった。
 代理している。`is reserved for` の確認はノード上で
 `journalctl -u kubelet --since '30 min ago' | grep 'is reserved for'` を実行する。
 
-## kubelet / containerd のログ件数アラート（2026-12-28 追加・worker5 のみ）
+## kubelet / containerd のログ件数アラート（2026-12-28 追加）
 
-ログ基盤（Loki 等）が無いため、worker5 のホストの node_exporter（systemd）に textfile collector を足し、
+ログ基盤（Loki 等）が無いため、各 worker のホストの node_exporter（systemd）に textfile collector を足し、
 `journalctl` の件数を数える小さなスクリプトを 1 分毎の systemd timer で回してメトリクスにしている。
 2026-10-02 の worker5 障害では `is reserved for` が 23626 回、`failed to delete task` が 8734 回出た。
 
@@ -64,12 +64,12 @@ CPU 側の待ちしか見ておらず、PSI の full は見ていなかった。
 | `KubeletLogReservedSandbox` | `increase(kubelet_log_reserved_total[10m]) > 0`（5 分） | warning |
 | `ContainerdLogFailedDeleteTask` | `increase(containerd_log_failed_delete_task_total[10m]) > 0`（5 分） | warning |
 
-- worker5 のセットアップ（terraform 管理: `hardware/k8s-worker5/main.tf`）:
+- 各 worker のセットアップ（terraform 管理: `hardware/k8s-worker{1,3,4,5}/main.tf`）:
   - `module "node_exporter"` に `textfile_directory = "/var/lib/node_exporter/textfile"` を指定（`--collector.textfile.directory`）
   - `module "kubelet_log_metrics"`（`hardware/modules/kubelet-log-metrics`）が以下を配置:
     - `/usr/local/bin/kubelet-log-metrics.sh` → `/var/lib/node_exporter/textfile/kubelet_log.prom`
     - `/etc/systemd/system/kubelet-log-metrics.{service,timer}`（1 分毎）
-- ホストに node_exporter があるのは worker5 だけなので、ScrapeConfig は worker5 のみ（`job="node-host-log"`）。
+- 全 worker（worker1/3/4/5）のホスト node_exporter の textfile を ScrapeConfig `worker-host-kubelet-log`（`job="node-host-log"`）で scrape する。
 
 ## なぜ k8s-system ではなくここか
 
