@@ -1,16 +1,14 @@
 ---
-# k8s-worker5 のホストの node_exporter (systemd) の textfile メトリクスだけを scrape する。
+# 全 worker のホストの node_exporter (systemd) の textfile メトリクスだけを scrape する。
 # 2026-10-02 の worker5 障害で大量に出た containerd の "is reserved for" と
 # "failed to delete task" をログから直接数えるためのメトリクス。
-# worker5 の /usr/local/bin/kubelet-log-metrics.sh (systemd timer 1分) が
+# 各 worker の /usr/local/bin/kubelet-log-metrics.sh (systemd timer 1分) が
 # /var/lib/node_exporter/textfile/kubelet_log.prom を書く。
-# ホストに node_exporter があるのは worker5 だけ (他の worker は DaemonSet の node-exporter のみ) なので、
-# ここでは worker5 のみを対象にする。
-# 注: worker5 のこの構成は 2026-12-28 に手作業でセットアップした (terraform 未反映)。
+# セットアップは terraform (hardware/modules/kubelet-log-metrics、2026-12-28 全 worker に導入)。
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: ScrapeConfig
 metadata:
-  name: worker5-host-kubelet-log
+  name: worker-host-kubelet-log
   namespace: prometheus
   labels:
     release: prometheus-helm
@@ -18,6 +16,18 @@ spec:
   scrapeInterval: 60s
   scrapeTimeout: 20s
   staticConfigs:
+    - targets:
+        - 192.168.1.105:9100   # k8s-worker1
+      labels:
+        node: k8s-worker1
+    - targets:
+        - 192.168.1.130:9100   # k8s-worker3
+      labels:
+        node: k8s-worker3
+    - targets:
+        - 192.168.1.121:9100   # k8s-worker4
+      labels:
+        node: k8s-worker4
     - targets:
         - 192.168.1.150:9100   # k8s-worker5
       labels:
