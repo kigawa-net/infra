@@ -201,6 +201,8 @@ v0.10.417 以降、`oidc.mcp_client_id` が無ければ realm 内クライアン
 - 一時クライアントの client_credentials で `resource=https://baton.kigawa.net/mcp` →
   `aud="https://baton.kigawa.net/mcp"`、未許可 resource → 400 `invalid_target`。
 - kigawa-net の URL aud トークンで recl `/mcp` initialize が 200（複数 aud 対応の実機確認）。
+- baton v0.10.584 以降は Bearer トークンの `aud` に `https://baton.kigawa.net/mcp`
+  （`oidc.mcp_audience` 未設定時は `oidc.redirect_url` の origin + `/mcp`）を要求する。
 - baton `/mcp` は未認証 401 + `WWW-Authenticate`（正常）。
 
 ### ロールバック
