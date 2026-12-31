@@ -8,6 +8,9 @@
 #   - D1 Read                 … send_jobs / delivery_events をクエリする
 #   - Workers Scripts Read    … デプロイ済みスクリプトの設定・ binding を読む
 #   - Workers Scripts Write   … 使わなくなった Worker secrets を削除する
+#   - Account Analytics Read  … D1 の rowsRead を query ごとに集計して、
+#                               フリー枠の読み取り上限(5M rows/日)を押し上げる
+#                               クエリを特定する（2027-01-01 に実際に上限超過が発生）
 # Write は secrets の削除のために足した（2027-01-01。SES 受信の撤去に伴う片付け）。
 # D1 への書き込みや Worker の再デプロイはこのトークンでは行わないこと
 # （デプロイは GitHub Actions の CLOUDFLARE_API_TOKEN が担う）。
@@ -33,6 +36,7 @@ locals {
     "D1 Read",
     "Workers Scripts Read",
     "Workers Scripts Write",
+    "Account Analytics Read",
   ])
 
   # 同名グループがアカウント用とゾーン用で2件返ることがあるので、
@@ -69,7 +73,7 @@ resource "cloudflare_account_token" "mivra_ops" {
 
     precondition {
       condition     = alltrue([for id in local.mivra_ops_permission_group_ids : id != null])
-      error_message = "D1 Read / Workers Scripts Read / Workers Scripts Write の権限グループが見つからない。プロバイダのトークンに Account: API Tokens = Read が無い可能性がある。"
+      error_message = "D1 Read / Workers Scripts Read / Workers Scripts Write / Account Analytics Read の権限グループが見つからない。プロバイダのトークンに Account: API Tokens = Read が無い可能性がある。"
     }
   }
 }
