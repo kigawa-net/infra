@@ -21,10 +21,9 @@ spec:
       containers:
         - name: latte-ai
           # Gemini(LLM) + Fish Audio(TTS) + OpenVINO STT(Intel Arc GPU) 対応。
-          # --auth-proxy-header を含むビルド（latte-ai #1513 を含む main-<sha>）を使う。
-          # それ以前のイメージでは起動オプションが通らず Pod が起動しない。
+          # --auth-proxy-header を含むビルド（latte-ai #1513 を含む main-9be248837 から）。
           # yamllint disable-line rule:line-length
-          image: harbor.kigawa.net/latte-ai/latte-ai:main-6ed6a88e
+          image: harbor.kigawa.net/latte-ai/latte-ai:main-9be24883
           imagePullPolicy: IfNotPresent
           command: ["uv", "run", "python", "-m", "latte_ai", "serve"]
           args:
