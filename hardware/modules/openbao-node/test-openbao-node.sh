@@ -3,7 +3,7 @@
 #   bash hardware/modules/openbao-node/test-openbao-node.sh
 #
 # 1. files/openbao.hcl.tpl の描画(templatefile を、出力だけの一時的な root で評価する。provider は使わない)
-# 2. files/openbao-node-setup.sh の挙動(OPENBAO_ROOT を一時ディレクトリにし、偽の curl / apt-get / dpkg / certbot / systemctl / useradd を使う)
+# 2. files/openbao-node-setup.sh の挙動(OPENBAO_ROOT を一時ディレクトリにし、偽の curl / apt-get / dpkg / certbot / systemctl / useradd / chown を使う)
 # 失敗の調査用に TEST_KEEP=1 を付けると、作業ディレクトリ(各 run の出力を含む)を残す。
 set -u
 
@@ -166,6 +166,11 @@ EOF
 cat > "$work/fakebin/useradd" <<'EOF'
 #!/bin/bash
 echo "useradd $*" >> "$FAKE_LOG"
+EOF
+# 偽の chown: root で実行する CI (openbao グループが無い) でも所有者変更で落ちないよう、呼び出しだけ記録
+cat > "$work/fakebin/chown" <<'EOF'
+#!/bin/bash
+echo "chown $*" >> "$FAKE_LOG"
 EOF
 # 偽の dpkg: `dpkg -s` は、偽の apt-get install の印($FAKE_STATE/apt_installed)があるときだけ成功する
 cat > "$work/fakebin/dpkg" <<'EOF'
