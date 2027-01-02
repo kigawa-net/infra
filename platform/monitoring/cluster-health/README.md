@@ -136,6 +136,25 @@ crictl pods; crictl ps -a          # sudo が必要（/run/containerd が root �
 対応したら kigawa01/k8s-system の該当 issue（#240 / infra#182）に、
 時刻・PSI の値・D 状態のプロセス・発生源・取った処置をコメントする。
 
+### 6. 夜間の Ceph recovery 窓とスロットル（2026-12-29〜 の運用）
+
+Ceph の recovery/backfill は automation で夜間だけ動かしている（`ceph osd set/unset nobackfill`）:
+
+| 時刻 (UTC) | 動作 |
+|---|---|
+| 15:00 | `ceph osd unset nobackfill`（backfill 再開） |
+| 23:00 | `ceph osd set nobackfill`（backfill 停止） |
+
+- backfill 中は worker1 / worker3 / worker5 の PSI io full が 50〜60% に上がることがある
+  （remote HDD OSD の commit latency 上昇と RBD の `jbd2/rbd*` 詰まり）。
+  `NodeIOPressureHigh` の夜間発火はこの間は**想定内**。Pod 影響（ContainerCreating の増加、
+  kubelet ログの `is reserved for` / `failed to delete task`）や 80% 超
+  （`NodeIOPressureCritical`）が続く場合のみ対応する。
+- スロットル（2026-12-29 設定）: `osd_max_backfills=1`（元 2）、
+  `osd_recovery_sleep_hdd=0.1`（元 0.05）。戻すときは元の値に。
+- misplaced の推移: 2026-12-28 47.8% → 12-31 37.3% → 2027-01-02 31.9%。
+  osd.4 / osd.12 の交換（worker3、承認待ち）が済むと解消が加速する見込み（infra#182）。
+
 ## なぜ k8s-system ではなくここか
 
 `kigawa01/k8s-system` の main が別作業で頻繁に force-push（mirror push）され、
