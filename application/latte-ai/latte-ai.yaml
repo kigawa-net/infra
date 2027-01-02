@@ -21,9 +21,9 @@ spec:
       containers:
         - name: latte-ai
           # Gemini(LLM) + Fish Audio(TTS) + OpenVINO STT(Intel Arc GPU) 対応。
-          # --auth-proxy-header を含むビルド（latte-ai #1513 を含む main-9be248837 から）。
+          # 認証を外した latte-ai #1279 を含む main-9c7fb822 のビルド。
           # yamllint disable-line rule:line-length
-          image: harbor.kigawa.net/latte-ai/latte-ai:main-9be24883
+          image: harbor.kigawa.net/latte-ai/latte-ai:main-9c7fb822
           imagePullPolicy: IfNotPresent
           command: ["uv", "run", "python", "-m", "latte_ai", "serve"]
           args:
@@ -36,11 +36,6 @@ spec:
             - --debug-ui-port
             - "8766"
             - --verbose
-            # 認証プロキシ(latte-debug-auth)が付けるヘッダーで認証済みにする。
-            # プロキシは LATTE_AUTH_TOKEN と同じ値を X-Latte-Proxy-Secret に入れて渡す
-            # （oauth2-proxy.yaml）。debug UI のページにトークンは埋め込まない。
-            - --auth-proxy-header
-            - X-Latte-Proxy-Secret
             # Arc 向けの音声認識だけを --set で渡す。LLM・TTS はキーと既定値で選ばれる
             # （GEMINI_API_KEY → gemini、FISH_API_KEY → fish-audio）。
             - --set
@@ -65,11 +60,6 @@ spec:
                 secretKeyRef:
                   name: latte-llm-keys
                   key: FISH_API_KEY
-            - name: LATTE_AUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: latte-ai-auth
-                  key: LATTE_AUTH_TOKEN
           ports:
             - name: websocket
               containerPort: 8765

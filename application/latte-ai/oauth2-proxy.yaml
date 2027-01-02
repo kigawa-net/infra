@@ -39,14 +39,11 @@ spec:
                 secretKeyRef:
                   name: latte-debug-auth-secret
                   key: cookie-secret
-            # 本体のトークンと同じ値を X-Latte-Proxy-Secret として本体へ渡す
-            # （alpha.yaml の injectRequestHeaders）。本体は --auth-proxy-header で
-            # このヘッダーを検証し、通った接続はトークンなしで認証済みにする。
             - name: LATTE_DEBUG_UI_PROXY_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: latte-ai-auth
-                  key: LATTE_AUTH_TOKEN
+                  name: latte-debug-auth-secret
+                  key: proxy-secret
           ports:
             - containerPort: 4180
           readinessProbe:

@@ -1,6 +1,6 @@
-# 本体(latte-ai)へ直接つなげるのは認証プロキシ(latte-debug-auth)だけにする。
-# それ以外の Pod から Service latte-ai (8765/8766) への到達を遮り、
-# 「認証プロキシを通った接続だけが本体に届く」をネットワークでも保証する。
+# 本体(latte-ai)は latte-ai #1279 以降、サーバー側の認証を持たない。
+# 外から届く経路は認証プロキシ(latte-debug-auth)だけにし、それ以外の Pod から
+# Service latte-ai (8765/8766) への到達をネットワークでも塞ぐ。
 # - 外部からの経路は Ingress → Service latte-debug-auth → 本体の順で、Ingress が
 #   本体の Service を直接指すことはない（ingress.yaml）。
 # - kubelet のプローブ(ノードから Pod への HTTP GET)は Calico では制限されない。
