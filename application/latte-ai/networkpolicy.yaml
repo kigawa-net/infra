@@ -1,0 +1,29 @@
+# 本体(latte-ai)は latte-ai #1279 以降、サーバー側の認証を持たない。
+# 外から届く経路は認証プロキシ(latte-debug-auth)だけにし、それ以外の Pod から
+# Service latte-ai (8765/8766) への到達をネットワークでも塞ぐ。
+# - 外部からの経路は Ingress → Service latte-debug-auth → 本体の順で、Ingress が
+#   本体の Service を直接指すことはない（ingress.yaml）。
+# - kubelet のプローブ(ノードから Pod への HTTP GET)は Calico では制限されない。
+#   適用後に readinessProbe が落ちないことを確認する。落ちる場合はノードの
+#   アドレス帯を from に足す。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: latte-ai-allow-debug-auth-only
+  namespace: latte
+spec:
+  podSelector:
+    matchLabels:
+      app: latte-ai
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: latte-debug-auth
+      ports:
+        - protocol: TCP
+          port: 8765
+        - protocol: TCP
+          port: 8766

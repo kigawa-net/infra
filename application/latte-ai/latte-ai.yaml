@@ -21,8 +21,9 @@ spec:
       containers:
         - name: latte-ai
           # Gemini(LLM) + Fish Audio(TTS) + OpenVINO STT(Intel Arc GPU) 対応。
+          # 認証を外した latte-ai #1279 を含む main-9c7fb822 のビルド。
           # yamllint disable-line rule:line-length
-          image: harbor.kigawa.net/latte-ai/latte-ai:main-6ed6a88e
+          image: harbor.kigawa.net/latte-ai/latte-ai:main-9c7fb822
           imagePullPolicy: IfNotPresent
           command: ["uv", "run", "python", "-m", "latte_ai", "serve"]
           args:
@@ -59,16 +60,6 @@ spec:
                 secretKeyRef:
                   name: latte-llm-keys
                   key: FISH_API_KEY
-            - name: LATTE_AUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: latte-ai-auth
-                  key: LATTE_AUTH_TOKEN
-            - name: LATTE_DEBUG_UI_PROXY_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: latte-debug-auth-secret
-                  key: proxy-secret
           ports:
             - name: websocket
               containerPort: 8765
@@ -81,47 +72,23 @@ spec:
             limits:
               cpu: "1"
               memory: 2Gi
+          # TCP で 8765 を叩くと、WebSocket サーバーは空のハンドシェイクとして
+          # 「did not receive a valid HTTP request」のトレースバックをログに出す。
+          # debug UI のページは Host 名によらず 200 を返すので、こちらで生死を見る。
           startupProbe:
-            tcpSocket:
-              port: websocket
+            httpGet:
+              path: /debug/
+              port: debug-http
             periodSeconds: 10
             failureThreshold: 60
           readinessProbe:
-            tcpSocket:
-              port: websocket
+            httpGet:
+              path: /debug/
+              port: debug-http
             periodSeconds: 10
           volumeMounts:
             - name: model-cache
               mountPath: /home/latte/.cache/huggingface
-        # debug UI の HTML を書き換えて、トークン入力を不要にするサイドカー。
-        - name: debug-html-rewrite
-          image: nginxinc/nginx-unprivileged:1.27-alpine
-          env:
-            - name: NGINX_ENVSUBST_FILTER
-              value: LATTE_
-            - name: LATTE_AUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: latte-ai-auth
-                  key: LATTE_AUTH_TOKEN
-          ports:
-            - name: debug-rewrite
-              containerPort: 8080
-          volumeMounts:
-            - name: html-rewrite-config
-              mountPath: /etc/nginx/templates
-              readOnly: true
-          securityContext:
-            runAsUser: 101
-            runAsGroup: 101
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: false
-          resources:
-            requests:
-              cpu: 10m
-              memory: 16Mi
-            limits:
-              memory: 64Mi
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -130,6 +97,3 @@ spec:
       volumes:
         - name: model-cache
           emptyDir: {}
-        - name: html-rewrite-config
-          configMap:
-            name: latte-debug-html-rewrite
