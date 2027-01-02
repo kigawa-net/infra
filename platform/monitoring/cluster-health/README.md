@@ -58,11 +58,13 @@ CPU 側の待ちしか見ておらず、PSI の full は見ていなかった。
 ログ基盤（Loki 等）が無いため、各 worker のホストの node_exporter（systemd）に textfile collector を足し、
 `journalctl` の件数を数える小さなスクリプトを 1 分毎の systemd timer で回してメトリクスにしている。
 2026-10-02 の worker5 障害では `is reserved for` が 23626 回、`failed to delete task` が 8734 回出た。
+閾値は 2027-01-02 に調整した: 背景ノイズ（worker3 で 24h に +6 件程度の一過性 `NotFound`）で
+`> 0` が鳴りすぎたため、reserved `> 3` / failed-delete `> 5`（10 分）にした。
 
 | アラート | 条件 | 重症度 |
 |---|---|---|
-| `KubeletLogReservedSandbox` | `increase(kubelet_log_reserved_total[10m]) > 0`（5 分） | warning |
-| `ContainerdLogFailedDeleteTask` | `increase(containerd_log_failed_delete_task_total[10m]) > 0`（5 分） | warning |
+| `KubeletLogReservedSandbox` | `increase(kubelet_log_reserved_total[10m]) > 3`（5 分） | warning |
+| `ContainerdLogFailedDeleteTask` | `increase(containerd_log_failed_delete_task_total[10m]) > 5`（5 分） | warning |
 
 - 各 worker のセットアップ（terraform 管理: `hardware/k8s-worker{1,3,4,5}/main.tf`）:
   - `module "node_exporter"` に `textfile_directory = "/var/lib/node_exporter/textfile"` を指定（`--collector.textfile.directory`）
